@@ -1,0 +1,31 @@
+defmodule ImmQueue.Handler do
+  @moduledoc "Contract for handlers. Only configured handlers are compiled."
+
+  @callback child_specs(ImmQueue.Channel.t()) :: [Supervisor.child_spec()]
+  @callback publish(ImmQueue.Channel.t(), ImmQueue.Message.t()) :: :ok | {:error, term}
+  @callback stats(ImmQueue.Channel.t()) :: map | :not_available
+  @optional_callbacks stats: 1
+
+  @modules %{
+    phoenix_pubsub: ImmQueue.Handlers.PhoenixPubSub,
+    oban: ImmQueue.Handlers.Oban,
+    sqs: ImmQueue.Handlers.SQS,
+    rabbitmq: ImmQueue.Handlers.RabbitMQ,
+    google_pubsub: ImmQueue.Handlers.GooglePubSub,
+    kafka: ImmQueue.Handlers.Kafka
+  }
+
+  def module(%{handler: handler}), do: Map.fetch!(@modules, handler)
+  def child_specs(channel), do: module(channel).child_specs(channel)
+  def publish(channel, message), do: module(channel).publish(channel, message)
+
+  def stats(channel) do
+    if function_exported?(module(channel), :stats, 1),
+      do: module(channel).stats(channel),
+      else: :not_available
+  rescue
+    _ -> :not_available
+  catch
+    :exit, _ -> :not_available
+  end
+end

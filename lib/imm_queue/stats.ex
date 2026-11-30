@@ -1,0 +1,185 @@
+defmodule ImmQueue.Stats do
+  @moduledoc "Counts events on this server, shares a snapshot every second and polls backlogs."
+  use GenServer
+
+  alias ImmQueue.{Config, Handler, Telemetry}
+
+  @topic "imm_queue:stats"
+  @snapshot_ms 1_000
+  @backlog_ms 5_000
+  @events [
+    [:publish, :stop],
+    [:message, :start],
+    [:message, :stop],
+    [:message, :exception],
+    [:message, :retry],
+    [:message, :dead_letter]
+  ]
+
+  def start_link(_), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
+
+  @doc "Cluster totals: `%{{id, worker, metric} => count}`. Attempts and messages are separate metrics."
+  def totals, do: GenServer.call(__MODULE__, :totals)
+
+  @doc "Cluster-wide per-second rates, same keys as totals."
+  def rates, do: GenServer.call(__MODULE__, :rates)
+
+  @doc "`%{id => numbers | :not_available}`"
+  def backlog, do: GenServer.call(__MODULE__, :backlog)
+
+  @doc "p95 duration in ms from the histogram buckets in `totals`, nil without samples."
+  def p95(totals, id) do
+    buckets = for({{^id, _worker, {:bucket, b}}, n} <- totals, do: {b, n}) |> Enum.sort()
+    target = Enum.sum_by(buckets, &elem(&1, 1)) * 0.95
+
+    Enum.reduce_while(buckets, 0, fn {bucket, n}, seen ->
+      if seen + n >= target,
+        do: {:halt, {:p95, :math.pow(2, bucket / 4)}},
+        else: {:cont, seen + n}
+    end)
+    |> case do
+      {:p95, ms} -> Float.round(ms, 1)
+      _ -> nil
+    end
+  end
+
+  @impl true
+  def init(_) do
+    Process.flag(:trap_exit, true)
+    table = :ets.new(__MODULE__, [:public, write_concurrency: true])
+    :telemetry.detach(__MODULE__)
+
+    :telemetry.attach_many(
+      __MODULE__,
+      Enum.map(@events, &[:imm_queue | &1]),
+      &__MODULE__.handle_event/4,
+      table
+    )
+
+    Phoenix.PubSub.subscribe(ImmQueue.PubSub, @topic)
+    :net_kernel.monitor_nodes(true)
+    :timer.send_interval(@snapshot_ms, :snapshot)
+    :timer.send_interval(@backlog_ms, :poll)
+    send(self(), :poll)
+    {:ok, %{table: table, nodes: %{}, previous: %{}, backlog: %{}}}
+  end
+
+  @impl true
+  def terminate(_reason, _state), do: :telemetry.detach(__MODULE__)
+
+  def handle_event([:imm_queue | event], measurements, metadata, table) do
+    for metric <- metrics(event, measurements, metadata) do
+      :ets.update_counter(table, {metadata.id, metadata.worker, metric}, 1, {nil, 0})
+    end
+  end
+
+  defp metrics([:publish, :stop], _, _), do: [:published]
+  defp metrics([:message, :start], _, _), do: [:attempts]
+
+  defp metrics([:message, :stop], %{duration: duration}, _),
+    do: [:processed, :messages, {:bucket, bucket(duration)}]
+
+  defp metrics([:message, :exception], %{duration: duration}, %{final: true}),
+    do: [:failed, :messages, {:bucket, bucket(duration)}]
+
+  defp metrics([:message, :exception], %{duration: duration}, _),
+    do: [:failed, {:bucket, bucket(duration)}]
+
+  defp metrics([:message, :retry], _, _), do: [:retried]
+  defp metrics([:message, :dead_letter], _, _), do: [:dead]
+
+  defp bucket(duration) do
+    ms = max(System.convert_time_unit(duration, :native, :microsecond) / 1000, 0.01)
+    ceil(4 * :math.log2(ms))
+  end
+
+  @impl true
+  def handle_info(:snapshot, state) do
+    counters = local(state)
+    backlog = Map.filter(state.backlog, fn {{_id, node}, _} -> node == node() end)
+
+    Phoenix.PubSub.broadcast_from(
+      ImmQueue.PubSub,
+      self(),
+      @topic,
+      {:snapshot, node(), counters, backlog}
+    )
+
+    current = sum(put_in(state.nodes[node()], counters).nodes)
+
+    rates =
+      Map.new(current, fn {key, n} ->
+        {key, max(n - Map.get(state.previous, key, n), 0) * 1000 / @snapshot_ms}
+      end)
+
+    {:noreply, state |> Map.put(:previous, current) |> Map.put(:rates, rates)}
+  end
+
+  def handle_info({:snapshot, node, counters, backlog}, state) do
+    kept = Map.reject(state.backlog, fn {{_id, from}, _} -> from == node end)
+
+    {:noreply,
+     %{state | nodes: Map.put(state.nodes, node, counters), backlog: Map.merge(kept, backlog)}}
+  end
+
+  # Brokers can be slow, so polling happens outside this process
+  def handle_info(:poll, state) do
+    server = self()
+    Task.Supervisor.start_child(ImmQueue.Tasks, fn -> send(server, {:polled, poll()}) end)
+    {:noreply, state}
+  end
+
+  def handle_info({:polled, numbers}, state) do
+    others = Map.reject(state.backlog, fn {{_id, from}, _} -> from == node() end)
+
+    {:noreply,
+     %{state | backlog: Map.merge(others, Map.new(numbers, fn {id, n} -> {{id, node()}, n} end))}}
+  end
+
+  def handle_info({:nodedown, node}, state) do
+    backlog = Map.reject(state.backlog, fn {{_id, from}, _} -> from == node end)
+    {:noreply, %{state | nodes: Map.delete(state.nodes, node), backlog: backlog}}
+  end
+
+  def handle_info(_, state), do: {:noreply, state}
+
+  @impl true
+  def handle_call(:totals, _from, state),
+    do: {:reply, sum(Map.put(state.nodes, node(), local(state))), state}
+
+  def handle_call(:rates, _from, state), do: {:reply, Map.get(state, :rates, %{}), state}
+
+  def handle_call(:backlog, _from, state) do
+    grouped = Enum.group_by(state.backlog, fn {{id, _}, _} -> id end, &elem(&1, 1))
+    {:reply, Map.new(Config.all(), &{&1.id, combine(grouped[&1.id] || [])}), state}
+  end
+
+  defp combine(numbers) do
+    case Enum.filter(numbers, &is_map/1) do
+      [] -> :not_available
+      maps -> Enum.reduce(maps, &Map.merge(&1, &2, fn _, a, b -> a + b end))
+    end
+  end
+
+  # Local channels report per server. Brokers are polled by one server.
+  defp poll do
+    for channel <- Config.all(), channel.handler == :phoenix_pubsub or leader?() do
+      numbers = Handler.stats(channel)
+
+      if is_map(numbers),
+        do: Telemetry.backlog(channel, Map.filter(numbers, fn {key, _} -> is_atom(key) end))
+
+      {channel.id, numbers}
+    end
+  end
+
+  defp leader?, do: [node() | Node.list()] |> Enum.filter(&stats?/1) |> Enum.min() == node()
+
+  defp stats?(node),
+    do: node == node() or :erpc.call(node, Process, :whereis, [__MODULE__], 1000) != nil
+
+  defp local(state), do: Map.new(:ets.tab2list(state.table))
+
+  defp sum(nodes),
+    do: nodes |> Map.values() |> Enum.reduce(%{}, &Map.merge(&1, &2, fn _, a, b -> a + b end))
+end

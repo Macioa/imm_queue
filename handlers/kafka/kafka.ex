@@ -51,6 +51,9 @@ defmodule ImmQueue.Handlers.Kafka do
   end
 
   @impl true
+  def details(channel, rates), do: Pipeline.Load.details(channel, rates)
+
+  @impl true
   def publish(channel, message) do
     key = Channel.lane(channel, message) || ""
     partition = if key == "", do: :random, else: :hash

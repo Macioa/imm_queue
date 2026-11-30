@@ -55,6 +55,9 @@ defmodule ImmQueue.Handlers.GooglePubSub do
   end
 
   @impl true
+  def details(channel, rates), do: Pipeline.Load.details(channel, rates)
+
+  @impl true
   def publish(channel, message) do
     body = %{data: Base.encode64(Message.encode(message)), attributes: message.headers}
     body = if Channel.ordered?(channel), do: Map.put(body, :orderingKey, message.partition_key), else: body

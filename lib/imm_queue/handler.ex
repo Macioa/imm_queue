@@ -4,7 +4,8 @@ defmodule ImmQueue.Handler do
   @callback child_specs(ImmQueue.Channel.t()) :: [Supervisor.child_spec()]
   @callback publish(ImmQueue.Channel.t(), ImmQueue.Message.t()) :: :ok | {:error, term}
   @callback stats(ImmQueue.Channel.t()) :: map | :not_available
-  @optional_callbacks stats: 1
+  @callback details(ImmQueue.Channel.t(), rates :: map) :: [String.t()]
+  @optional_callbacks stats: 1, details: 2
 
   @modules %{
     phoenix_pubsub: ImmQueue.Handlers.PhoenixPubSub,
@@ -30,5 +31,14 @@ defmodule ImmQueue.Handler do
     _ -> :not_available
   catch
     :exit, _ -> :not_available
+  end
+
+  @doc "Lines for the dashboard's detail panel."
+  def details(channel, rates) do
+    if function_exported?(module(channel), :details, 2), do: module(channel).details(channel, rates), else: []
+  rescue
+    _ -> []
+  catch
+    :exit, _ -> []
   end
 end

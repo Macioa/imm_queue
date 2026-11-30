@@ -13,6 +13,7 @@ defmodule ImmQueue.Pipeline do
   """
   def start_link(opts) do
     channel = opts[:channel]
+    ImmQueue.Pipeline.Load.attach()
 
     processor =
       [concurrency: opts[:concurrency] || concurrency(channel), max_demand: 1] ++

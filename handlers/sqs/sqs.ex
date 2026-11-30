@@ -43,6 +43,9 @@ defmodule ImmQueue.Handlers.SQS do
   end
 
   @impl true
+  def details(channel, rates), do: Pipeline.Load.details(channel, rates)
+
+  @impl true
   def publish(channel, message) do
     lane = Channel.lane(channel, message)
     fifo = if lane, do: %{"MessageGroupId" => group(lane), "MessageDeduplicationId" => group(message.message_id)}, else: %{}

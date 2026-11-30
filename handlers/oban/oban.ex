@@ -35,6 +35,9 @@ defmodule ImmQueue.Handlers.Oban do
   end
 
   @impl true
+  def details(channel, _rates), do: for({state, n} <- stats(channel), do: "#{state} jobs: #{n}")
+
+  @impl true
   def publish(channel, message) do
     job = Config.options(channel) |> Keyword.take(@job_options)
 

@@ -16,6 +16,9 @@ defmodule ImmQueue.Handlers.PhoenixPubSub do
   end
 
   @impl true
+  def details(channel, _rates), do: for({state, n} <- stats(channel), do: "#{state} messages: #{n}")
+
+  @impl true
   def publish(channel, message) do
     dispatcher = Config.options(channel)[:dispatcher] || Phoenix.PubSub
 

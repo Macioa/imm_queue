@@ -43,10 +43,13 @@ defmodule ImmQueue.Stats do
     end
   end
 
+  @doc "Add to one counter on this server."
+  def add(key, n \ 1), do: :ets.update_counter(__MODULE__, key, n, {nil, 0})
+
   @impl true
   def init(_) do
     Process.flag(:trap_exit, true)
-    table = :ets.new(__MODULE__, [:public, write_concurrency: true])
+    table = :ets.new(__MODULE__, [:named_table, :public, write_concurrency: true])
     :telemetry.detach(__MODULE__)
 
     :telemetry.attach_many(
@@ -67,9 +70,9 @@ defmodule ImmQueue.Stats do
   @impl true
   def terminate(_reason, _state), do: :telemetry.detach(__MODULE__)
 
-  def handle_event([:imm_queue | event], measurements, metadata, table) do
+  def handle_event([:imm_queue | event], measurements, metadata, _config) do
     for metric <- metrics(event, measurements, metadata) do
-      :ets.update_counter(table, {metadata.id, metadata.worker, metric}, 1, {nil, 0})
+      add({metadata.id, metadata.worker, metric})
     end
   end
 

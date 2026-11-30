@@ -62,6 +62,9 @@ defmodule ImmQueue.Handlers.RabbitMQ do
   end
 
   @impl true
+  def details(channel, rates), do: Pipeline.Load.details(channel, rates)
+
+  @impl true
   def publish(channel, message) do
     case Message.wait_ms(message) do
       0 -> Publisher.publish(channel, channel.id, partition(channel, message), Message.encode(message), [])

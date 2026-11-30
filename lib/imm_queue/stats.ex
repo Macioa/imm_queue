@@ -2,7 +2,7 @@ defmodule ImmQueue.Stats do
   @moduledoc "Counts events on this server, shares a snapshot every second and polls backlogs."
   use GenServer
 
-  alias ImmQueue.{Config, Handler, Telemetry}
+  alias ImmQueue.{Config, Handler, History, Telemetry}
 
   @topic "imm_queue:stats"
   @snapshot_ms 1_000
@@ -20,6 +20,9 @@ defmodule ImmQueue.Stats do
 
   @doc "Cluster totals: `%{{id, worker, metric} => count}`. Attempts and messages are separate metrics."
   def totals, do: GenServer.call(__MODULE__, :totals)
+
+  @doc "Cluster-wide counts over a period, same keys as totals. See `ImmQueue.History.periods/0`."
+  def totals(period), do: GenServer.call(__MODULE__, {:totals, period})
 
   @doc "Cluster-wide per-second rates, same keys as totals."
   def rates, do: GenServer.call(__MODULE__, :rates)
@@ -64,7 +67,7 @@ defmodule ImmQueue.Stats do
     :timer.send_interval(@snapshot_ms, :snapshot)
     :timer.send_interval(@backlog_ms, :poll)
     Process.send_after(self(), :poll, 1_000)
-    {:ok, %{table: table, nodes: %{}, previous: %{}, backlog: %{}}}
+    {:ok, %{table: table, nodes: %{}, previous: %{}, backlog: %{}, second: 0, history: History.new(), periods: %{}}}
   end
 
   @impl true
@@ -91,6 +94,10 @@ defmodule ImmQueue.Stats do
   defp metrics([:message, :retry], _, _), do: [:retried]
   defp metrics([:message, :dead_letter], _, _), do: [:dead]
 
+  # What the dashboard shows over a period
+  defp shown?({:bucket, _}), do: true
+  defp shown?(metric), do: metric in [:published, :processed, :failed, :dead]
+
   defp bucket(duration) do
     ms = max(System.convert_time_unit(duration, :native, :microsecond) / 1000, 0.01)
     ceil(4 * :math.log2(ms))
@@ -99,13 +106,20 @@ defmodule ImmQueue.Stats do
   @impl true
   def handle_info(:snapshot, state) do
     counters = local(state)
+    max = Config.dashboard()[:max_period]
+    second = state.second + 1
+    shown = Map.filter(counters, fn {{_, _, metric}, _} -> shown?(metric) end)
+    # Counted before adding, so that 1 second compares with the previous snapshot
+    periods = Map.new(History.periods(max), &{&1, History.count(state.history, second, shown, &1)})
+    state = %{state | second: second, history: History.add(state.history, second, shown, max)}
+    state = put_in(state.periods[node()], periods)
     backlog = Map.filter(state.backlog, fn {{_id, node}, _} -> node == node() end)
 
     Phoenix.PubSub.broadcast_from(
       ImmQueue.PubSub,
       self(),
       @topic,
-      {:snapshot, node(), counters, backlog}
+      {:snapshot, node(), counters, backlog, periods}
     )
 
     current = sum(put_in(state.nodes[node()], counters).nodes)
@@ -118,10 +132,11 @@ defmodule ImmQueue.Stats do
     {:noreply, state |> Map.put(:previous, current) |> Map.put(:rates, rates)}
   end
 
-  def handle_info({:snapshot, node, counters, backlog}, state) do
+  def handle_info({:snapshot, node, counters, backlog, periods}, state) do
     kept = Map.reject(state.backlog, fn {{_id, from}, _} -> from == node end)
 
-    {:noreply, %{state | nodes: Map.put(state.nodes, node, counters), backlog: Map.merge(kept, backlog)}}
+    nodes = Map.put(state.nodes, node, counters)
+    {:noreply, %{state | nodes: nodes, periods: Map.put(state.periods, node, periods), backlog: Map.merge(kept, backlog)}}
   end
 
   # Brokers can be slow, so polling happens outside this process
@@ -139,7 +154,7 @@ defmodule ImmQueue.Stats do
 
   def handle_info({:nodedown, node}, state) do
     backlog = Map.reject(state.backlog, fn {{_id, from}, _} -> from == node end)
-    {:noreply, %{state | nodes: Map.delete(state.nodes, node), backlog: backlog}}
+    {:noreply, %{state | nodes: Map.delete(state.nodes, node), periods: Map.delete(state.periods, node), backlog: backlog}}
   end
 
   def handle_info(_, state), do: {:noreply, state}
@@ -147,6 +162,9 @@ defmodule ImmQueue.Stats do
   @impl true
   def handle_call(:totals, _from, state),
     do: {:reply, sum(Map.put(state.nodes, node(), local(state))), state}
+
+  def handle_call({:totals, period}, _from, state),
+    do: {:reply, sum(Map.new(state.periods, fn {node, periods} -> {node, Map.get(periods, period, %{})} end)), state}
 
   def handle_call(:rates, _from, state), do: {:reply, Map.get(state, :rates, %{}), state}
 

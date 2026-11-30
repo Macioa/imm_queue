@@ -110,6 +110,18 @@ Returns `{:ok, message_id}` or `{:error, reason}`.
 
 `:ok` and `{:ok, _}` succeed. `{:error, _}`, a raise or an exit fails.
 
+## dashboard
+
+```elixir
+config :imm_queue, dashboard: [max_period: :day]
+```
+
+| Option | Values | Default |
+|---|---|---|
+| `max_period` | `:second`, `:minute`, `:hour`, `:six_hours`, `:twelve_hours`, `:day`, `:week`, `:month` | `:hour` |
+
+Counts are kept in memory this far back. Size depends on the number of queues, not on volume.
+
 ## Other settings
 
 | Setting | Use | Default |

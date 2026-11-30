@@ -61,6 +61,16 @@ defmodule ImmQueue.Config do
                    start: [type: {:list, :atom}, default: []]
                  )
 
+  @dashboard_schema NimbleOptions.new!(max_period: [type: {:in, ImmQueue.History.periods()}, default: :hour])
+
+  @doc "`config :imm_queue, dashboard: [max_period: :hour]`. How far back counts are kept."
+  def dashboard do
+    case :imm_queue |> Application.get_env(:dashboard, []) |> keyword() |> NimbleOptions.validate(@dashboard_schema) do
+      {:ok, opts} -> opts
+      {:error, %{key: key} = error} -> refuse!(:dashboard, key, Exception.message(error))
+    end
+  end
+
   @doc "This server's `config :imm_queue, runner: [...]`. nil when it is not a runner."
   def runner do
     case Application.get_env(:imm_queue, :runner) do
@@ -96,6 +106,7 @@ defmodule ImmQueue.Config do
   def load! do
     channels = validate!(Application.get_env(:imm_queue, :queues_and_streams, []))
     check_runner!(channels, runner())
+    dashboard()
     Enum.each(channels, &compiled!/1)
     :persistent_term.put(__MODULE__, Map.new(channels, &{&1.id, &1}))
     channels

@@ -18,6 +18,8 @@ Metadata: `id`, `type`, `handler`, `worker`, `node`. Exceptions add `kind` and `
 
 ## Dashboard
 
+Counts cover the selected period, up to [max_period](config.md). They restart with the server.
+
 Needs `phoenix_live_dashboard`. `authorize` gets the socket and returns `true` to allow it.
 
 ```elixir

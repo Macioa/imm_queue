@@ -15,6 +15,11 @@ defmodule ImmQueue.HistoryTest do
     assert History.count(History.new(), 1, %{a: 7}, :second).a == 7
   end
 
+  test "p95 needs a job in the period" do
+    assert ImmQueue.Stats.p95(%{{"a", "w", {:bucket, 4}} => 0}, "a") == nil
+    assert ImmQueue.Stats.p95(%{{"a", "w", {:bucket, 4}} => 0, {"a", "w", {:bucket, 8}} => 3}, "a") == 4.0
+  end
+
   test "a new key counts from zero" do
     history = History.add(History.new(), 1, %{a: 5}, :hour)
     assert History.count(history, 2, %{a: 6, b: 3}, :second) == %{a: 1, b: 3}

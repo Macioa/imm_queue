@@ -32,7 +32,7 @@ defmodule ImmQueue.Stats do
 
   @doc "p95 duration in ms from the histogram buckets in `totals`, nil without samples."
   def p95(totals, id) do
-    buckets = for({{^id, _worker, {:bucket, b}}, n} <- totals, do: {b, n}) |> Enum.sort()
+    buckets = for({{^id, _worker, {:bucket, b}}, n} <- totals, n > 0, do: {b, n}) |> Enum.sort()
     target = Enum.sum_by(buckets, &elem(&1, 1)) * 0.95
 
     Enum.reduce_while(buckets, 0, fn {bucket, n}, seen ->

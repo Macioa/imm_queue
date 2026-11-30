@@ -13,7 +13,7 @@ defmodule ImmQueue.Compiled do
   @used @entries |> Enum.map(&(&1[:handler] || @default_handlers[&1[:type]])) |> Enum.uniq()
   @brokers [:sqs, :rabbitmq, :google_pubsub, :kafka]
 
-  def handler?(handler), do: handler in @used and Code.ensure_loaded?(Map.fetch!(@dependencies, handler))
+  def handler?(handler), do: Enum.member?(@used, handler) and Code.ensure_loaded?(Map.fetch!(@dependencies, handler))
   def broadway?, do: Enum.any?(@brokers, &handler?/1)
   def default_handler(type), do: Map.get(@default_handlers, type)
 end

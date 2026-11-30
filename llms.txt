@@ -1,0 +1,30 @@
+# ImmQueue
+
+> Elixir library. Queues, pub-subs and logstreams are declared in config. Change the config to change the handler. Code stays the same.
+
+## Rules
+
+- Declare: `config :imm_queue, queues_and_streams: [[id: "emails", type: :queue, workers: [MyApp.SendEmail]]]`
+- Use config.exs, never runtime.exs, for queues_and_streams.
+- Add `ImmQueue` to the supervision tree, after the repo.
+- Worker: `@behaviour ImmQueue.Worker`, `perform(%ImmQueue.Message{})` returns :ok, {:ok, _} or {:error, _}.
+- Publish: `ImmQueue.publish(id, %{payload: map})`. Returns {:ok, message_id} or {:error, reason}.
+- Payloads are JSON. Workers read string keys: `message.payload["to"]`.
+- `ordering: :partitioned_fifo` requires `partition_key` on every message.
+- Add both libraries: imm_queue and imm_queue_dep_manager. Do not add handler packages by hand.
+- After a handler change: `mix deps.get`, recompile, restart. Waiting messages are not moved.
+- Never change `type` of an existing id.
+- Not allowed: pub_sub on oban, sqs or kafka. queue on kafka. logstream on anything but kafka.
+- phoenix_pubsub: no guarantee, ttl_seconds or resilience. In memory.
+- run_on: :server | :cluster | :dedicated_phoenix, phoenix_pubsub only. oban is always :cluster.
+- :dedicated_phoenix requires `options: [query: {node_name, dns_name}]`. Same entry on every server. Only nodes with that name run it.
+- Never run yet: google_pubsub. Never compiled or run yet: kafka.
+
+## Docs
+
+- [Config options](docs/config.md)
+- [Migrating](docs/migrating.md)
+- [Handlers](docs/handlers.md)
+- [Dependencies](docs/dependencies.md)
+- [Telemetry](docs/telemetry.md)
+- [Development](docs/development.md)

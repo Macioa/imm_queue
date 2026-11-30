@@ -1,0 +1,97 @@
+# Config options
+
+```elixir
+config :imm_queue, queues_and_streams: [entry, ...]
+```
+
+## Entry
+
+| Option | Values | Default |
+|---|---|---|
+| `id` | Unique string | Required |
+| `type` | `:queue`, `:pub_sub`, `:logstream` | Required |
+| `workers` | Modules, or worker options | Required, except `pub_sub` |
+| `handler` | See below | `phoenix_pubsub`. `logstream`: `kafka` |
+| `run_on` | `:server`, `:cluster`, `:dedicated_phoenix` | `:server`. `oban`: `:cluster` |
+| `delivery` | See below | |
+| `resilience` | See below | |
+| `options` | Passed to the handler. See [handlers](handlers.md) | `[]` |
+
+| Type | Each message goes to | Handlers |
+|---|---|---|
+| `:queue` | One worker | All but `kafka` |
+| `:pub_sub` | Every worker | `phoenix_pubsub`, `rabbitmq`, `google_pubsub` |
+| `:logstream` | Every worker, each with its own position | `kafka` |
+
+## run_on
+
+Only for `phoenix_pubsub`. `oban` is always `:cluster`.
+
+| Value | Runs on |
+|---|---|
+| `:server` | The server that published |
+| `:cluster` | Any connected server |
+| `:dedicated_phoenix` | Only servers with the node name in `options: [query: ...]` |
+
+## Worker options
+
+```elixir
+workers: [[module: MyApp.Audit, id: "audit", filter_pattern: ~s(attributes.region = "us")]]
+```
+
+| Option | Use | Default |
+|---|---|---|
+| `module` | Required | |
+| `id` | Names the worker's subscription or position | Module name |
+| `filter_pattern` | Google filter syntax on headers. `pub_sub`, `logstream`, or `google_pubsub` queues | All messages |
+| `start_from` | `:earliest` or `:latest`. `logstream` only | `:latest` |
+
+## delivery
+
+| Option | Values | Default |
+|---|---|---|
+| `ordering` | `:unordered`, `:partitioned_fifo`, `:global_fifo` | `:unordered` |
+| `guarantee` | `:at_least_once`, `:at_most_once`, `:exactly_once` (Google) | `:at_least_once` |
+| `max_concurrency` | Integer, or `nil` for no limit | `1` |
+| `ttl_seconds` | Integer | None |
+
+`phoenix_pubsub` is always `:at_most_once`, with no `ttl_seconds` or `resilience`.
+
+## resilience
+
+| Option | Values | Default |
+|---|---|---|
+| `max_retries` | Integer or `:infinite` | `0`. Google: `:infinite` |
+| `backoff` | `nil`, `:fixed`, `:exponential`, `:jitter` | `nil`, immediate |
+| `backoff_ms` | Integer | `1_000`. Google: `10_000` |
+| `backoff_max_ms` | Integer | `600_000` |
+| `dead_letter_id` | `id` of another entry | None |
+
+Invalid config stops startup and names the setting.
+
+## Message
+
+```elixir
+ImmQueue.publish("emails", %{payload: %{to: "a@b.c"}})
+```
+
+| Field | Use |
+|---|---|
+| `payload` | Required. JSON, so workers get string keys |
+| `message_id` | Generated when missing |
+| `headers` | Strings |
+| `partition_key` | Required with `:partitioned_fifo` |
+| `delay_until` | ISO 8601 or `DateTime`. Queues only, not Google |
+
+Returns `{:ok, message_id}` or `{:error, reason}`.
+
+## Worker result
+
+`:ok` and `{:ok, _}` succeed. `{:error, _}`, a raise or an exit fails.
+
+## Other settings
+
+| Setting | Use | Default |
+|---|---|---|
+| `snapshot_path` | Last config, for [change checks](migrating.md) | `.imm_queue/<node>.snapshot` |
+| `oban`, `sqs`, `rabbitmq`, `google_pubsub`, `kafka`, `phoenix_pubsub` | [Connections](handlers.md) | |

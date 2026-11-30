@@ -1,6 +1,11 @@
 # ImmQueue
 
-A utility to simplify configuration and management of queues, pub-sub, and logstreams. Easy setup for new on-server queues. Unified declarations and message packets for multiple queue systems. No code migrations from on-server queues, to dedicated queue servers, to cloud queueing systems. Lazy loaded dependencies to keep compiled output minimized.
+A utility to simplify configuration and management of queues, pub-sub, and logstreams.
+
+- Easy setup for new on-server queues.
+- Unified declarations and message packets for multiple queue systems.
+- No code migrations from on-server queues, to dedicated queue servers, to cloud queueing systems.
+- Lazy loaded dependencies to keep compiled output minimized.
 
 ```elixir
 config :imm_queue,
@@ -45,10 +50,25 @@ ImmQueue.send("emails", %{payload: %{to: "a@b.c"}})
 
 Change the entry, run `mix deps.get`, restart. Workers and publishers stay the same.
 
-```elixir
-[id: "emails", type: :queue, workers: [MyApp.SendEmail], run_on: :cluster]
-[id: "emails", type: :queue, workers: [MyApp.SendEmail], handler: :oban]
-[id: "emails", type: :queue, workers: [MyApp.SendEmail], handler: :rabbitmq]
+Any connected server
+
+```diff
+- [id: "emails", type: :queue, workers: [MyApp.SendEmail]]
++ [id: "emails", type: :queue, workers: [MyApp.SendEmail], run_on: :cluster]
+```
+
+Database queue (Oban)
+
+```diff
+- [id: "emails", type: :queue, workers: [MyApp.SendEmail]]
++ [id: "emails", type: :queue, workers: [MyApp.SendEmail], handler: :oban]
+```
+
+External RabbitMQ queue
+
+```diff
+- [id: "emails", type: :queue, workers: [MyApp.SendEmail]]
++ [id: "emails", type: :queue, workers: [MyApp.SendEmail], handler: :rabbitmq]
 ```
 
 ## More

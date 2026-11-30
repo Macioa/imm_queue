@@ -40,7 +40,7 @@ defmodule ImmQueue.Config do
             id: [type: :string, required: true],
             type: [type: {:in, [:queue, :pub_sub, :logstream]}, required: true],
             handler: [type: {:in, @handlers}],
-            run_on: [type: {:in, [:server, :cluster]}],
+            run_on: [type: {:in, [:server, :cluster, :dedicated_phoenix]}],
             workers: [type: {:list, {:or, [:atom, keyword_list: @worker]}}, default: []],
             delivery: [type: :keyword_list, keys: @delivery, default: []],
             resilience: [type: :keyword_list, keys: @resilience, default: []],
@@ -132,7 +132,13 @@ defmodule ImmQueue.Config do
       "is not allowed on #{handler}"
     )
 
-    refuse.(handler == :oban && opts[:run_on] == :server, :run_on, "must be :cluster on oban")
+    refuse.(handler == :oban && opts[:run_on] not in [nil, :cluster], :run_on, "must be :cluster on oban")
+
+    refuse.(
+      opts[:run_on] == :dedicated_phoenix && not match?({name, dns} when is_binary(name) and is_binary(dns), opts[:options][:query]),
+      :run_on,
+      "dedicated_phoenix needs options: [query: {node_name, dns_name}]"
+    )
 
     refuse.(
       type in [:queue, :logstream] && workers == [],

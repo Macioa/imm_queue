@@ -24,6 +24,7 @@ defmodule ImmQueue.MixProject do
       {:phoenix_pubsub, "~> 2.1"},
       {:telemetry, "~> 1.2"},
       {:phoenix_live_dashboard, "~> 0.8", optional: true},
+      {:dns_cluster, "~> 0.2", optional: true},
       {:oban, "~> 2.19", optional: true},
       {:broadway, "~> 1.2", optional: true},
       {:broadway_sqs, "~> 1.0", optional: true},

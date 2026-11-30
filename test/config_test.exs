@@ -20,6 +20,13 @@ defmodule ImmQueue.ConfigTest do
     assert o.run_on == :cluster
   end
 
+  test "a dedicated queue runs only on the named server" do
+    [own, other] = node() |> to_string() |> String.split("@") |> hd() |> then(&[&1, "other"])
+    channel = fn name -> hd(Config.validate!([@base ++ [run_on: :dedicated_phoenix, options: [query: {name, "x.internal"}]]])) end
+    assert ImmQueue.Channel.runs_here?(channel.(own))
+    refute ImmQueue.Channel.runs_here?(channel.(other))
+  end
+
   test "accepts every config in the plan" do
     for {_, entries} <- ImmQueue.Plan.configs(), do: assert([_ | _] = Config.validate!(entries))
   end
@@ -36,6 +43,9 @@ defmodule ImmQueue.ConfigTest do
     {:filter_pattern, quote(do: [[id: "c", type: :queue, handler: :sqs, workers: [[module: A, filter_pattern: "attributes:x"]]]])},
     {:start_from, quote(do: [[id: "c", type: :pub_sub, workers: [[module: A, start_from: :earliest]]]])},
     {:run_on, q.(handler: :oban, run_on: :server)},
+    {:run_on, q.(run_on: :dedicated_phoenix)},
+    {:run_on, q.(run_on: :dedicated_phoenix, options: [query: "handler.internal"])},
+    {:run_on, q.(handler: :oban, run_on: :dedicated_phoenix)},
     {:guarantee, q.(delivery: [guarantee: :at_least_once])},
     {:ttl_seconds, q.(delivery: [ttl_seconds: 10])},
     {:resilience, q.(resilience: [max_retries: 1])},

@@ -2,18 +2,33 @@ defmodule ImmQueue.Handlers.PhoenixPubSub do
   @moduledoc """
   In-memory queues over Phoenix.PubSub. `run_on: :server` keeps work on the publishing node.
   `run_on: :cluster` gives each consumer one coordinating node, which spreads the work over all nodes.
+  `run_on: :dedicated_phoenix` runs only on the servers named in `options: [query: {node_name, dns_name}]`.
   """
   @behaviour ImmQueue.Handler
 
   alias ImmQueue.{Channel, Config, Message}
   alias ImmQueue.Handlers.PhoenixPubSub.Coordinator
 
+  @compile {:no_warn_undefined, DNSCluster}
+  @discovery_options [:query, :interval, :connect_timeout, :resolver]
+
   @impl true
   def child_specs(channel) do
-    for {name, workers} <- Channel.consumers(channel) do
-      Supervisor.child_spec({Coordinator, {channel, name, workers}}, id: {Coordinator, name})
-    end
+    coordinators =
+      for {name, workers} <- Channel.consumers(channel), Channel.runs_here?(channel) do
+        Supervisor.child_spec({Coordinator, {channel, name, workers}}, id: {Coordinator, name})
+      end
+
+    discovery(channel) ++ coordinators
   end
+
+  # DNSCluster connects the servers, and reconnects them
+  defp discovery(%{run_on: :dedicated_phoenix, id: id, options: options}) do
+    opts = options |> Keyword.take(@discovery_options) |> Keyword.put(:name, Module.concat(DNSCluster, id))
+    [Supervisor.child_spec({DNSCluster, opts}, id: {DNSCluster, id})]
+  end
+
+  defp discovery(_channel), do: []
 
   @impl true
   def details(channel, _rates), do: for({state, n} <- stats(channel), do: "#{state} messages: #{n}")
@@ -29,7 +44,7 @@ defmodule ImmQueue.Handlers.PhoenixPubSub do
         :server ->
           Phoenix.PubSub.local_broadcast(ImmQueue.PubSub, topic(name), event, dispatcher)
 
-        :cluster ->
+        _ ->
           Phoenix.PubSub.direct_broadcast!(
             owner(name),
             ImmQueue.PubSub,

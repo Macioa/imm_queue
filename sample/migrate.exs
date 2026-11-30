@@ -4,8 +4,8 @@ Code.require_file("../test/support/plan.ex", __DIR__)
 File.cd!(__DIR__)
 original = File.read!("config/queues.exs")
 watched = ~w(oban broadway broadway_sqs broadway_rabbitmq broadway_cloud_pub_sub broadway_kafka brod amqp goth phoenix_live_dashboard)
-run = fn args -> System.cmd("mix", args, stderr_to_stdout: true, env: [{"IMM_QUEUE_HANDLERS", nil}]) end
-run = if match?({:win32, _}, :os.type()), do: fn args -> System.cmd("cmd", ["/c", "mix" | args], stderr_to_stdout: true, env: [{"IMM_QUEUE_HANDLERS", nil}]) end, else: run
+run = fn args -> System.cmd("mix", args, stderr_to_stdout: true) end
+run = if match?({:win32, _}, :os.type()), do: fn args -> System.cmd("cmd", ["/c", "mix" | args], stderr_to_stdout: true) end, else: run
 
 for step <- ~w(q1 q4 q5 q6 q7 q8 q1)a do
   File.write!("config/queues.exs", "import Config\n\nconfig :imm_queue, queues_and_streams: #{inspect(ImmQueue.Plan.get(step), limit: :infinity)}\n")

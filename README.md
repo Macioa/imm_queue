@@ -24,6 +24,12 @@ end
 ImmQueue.publish("emails", %{payload: %{to: "a@b.c"}})
 ```
 
+```elixir
+# mix.exs
+{:imm_queue, "~> 0.1"},
+{:imm_queue_dep_manager, github: "..."}
+```
+
 ## Migrate
 
 Change the entry, run `mix deps.get`, restart. Workers and publishers stay the same.
@@ -47,7 +53,7 @@ config :imm_queue, google_pubsub: [project: "my-project", goth: MyApp.Goth]
 ## Good to know
 
 - Payloads are JSON on every handler, so keys reach workers as strings.
-- Handlers not in the config are not fetched or compiled. The config must be compile-time (`config.exs`), and ImmQueue a path or git dependency. A Hex package can't choose its dependencies this way.
+- Handler dependencies are optional. `imm_queue_dep_manager` adds the ones the config uses, and the rest of the modules are left out. Use both together. The config must be compile-time (`config.exs`).
 - The last config is kept in `.imm_queue/` (`snapshot_path:`) to block or warn about unsafe changes. Keep it across deploys.
 - Ordered retries on RabbitMQ and Kafka wait in place. RabbitMQ's `consumer_timeout` (30 minutes) limits the total wait.
 - Ordered RabbitMQ queues use a single active consumer, so one node does the work and others stand by.
@@ -59,5 +65,5 @@ config :imm_queue, google_pubsub: [project: "my-project", goth: MyApp.Goth]
 ## Test
 
 `mix test` runs everything that needs no broker. `mix test --include broker` needs Postgres on 55432, RabbitMQ on 55672
-and elasticmq on 59324. Both need `MIX_ENV=test` and `IMM_QUEUE_HANDLERS=phoenix_pubsub,oban,sqs,rabbitmq,google_pubsub`.
+and elasticmq on 59324. Both need `MIX_ENV=test` and `IMM_QUEUE_WITHOUT=kafka` where Kafka's C code can't be built.
 `sample/migrate.exs` walks a project through the queue migrations.

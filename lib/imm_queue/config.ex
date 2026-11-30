@@ -1,10 +1,9 @@
 defmodule ImmQueue.Config do
   @moduledoc "Reads, validates and fills in `config :imm_queue`."
 
-  alias ImmQueue.{Channel, Filter}
+  alias ImmQueue.{Channel, Compiled, Filter, Handler}
 
   @handlers [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub, :kafka]
-  @default_handler %{queue: :phoenix_pubsub, pub_sub: :phoenix_pubsub, logstream: :kafka}
   @allowed_handlers %{
     queue: @handlers -- [:kafka],
     pub_sub: [:phoenix_pubsub, :rabbitmq, :google_pubsub],
@@ -50,8 +49,14 @@ defmodule ImmQueue.Config do
 
   def load! do
     channels = validate!(Application.get_env(:imm_queue, :queues_and_streams, []))
+    Enum.each(channels, &compiled!/1)
     :persistent_term.put(__MODULE__, Map.new(channels, &{&1.id, &1}))
     channels
+  end
+
+  defp compiled!(channel) do
+    Code.ensure_loaded?(Handler.module(channel)) ||
+      refuse!(channel.id, :handler, "#{channel.handler} was not compiled. Add imm_queue_dep_manager, run mix deps.get and recompile")
   end
 
   def all, do: :persistent_term.get(__MODULE__, %{}) |> Map.values()
@@ -98,7 +103,7 @@ defmodule ImmQueue.Config do
         {:error, %{key: key} = error} -> refuse!(entry[:id], key, Exception.message(error))
       end
 
-    handler = opts[:handler] || @default_handler[opts[:type]]
+    handler = opts[:handler] || Compiled.default_handler(opts[:type])
     opts |> Keyword.put(:handler, handler) |> check!() |> build()
   end
 

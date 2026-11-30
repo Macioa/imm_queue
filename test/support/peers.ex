@@ -17,6 +17,7 @@ defmodule ImmQueue.Peers do
   def boot(node, entries, extra \\ []) do
     :erpc.call(node, fn ->
       for app <- [:telemetry, :phoenix_pubsub, :imm_queue], do: {:ok, _} = Application.ensure_all_started(app)
+      if extra[:oban], do: ImmQueue.Brokers.start_repo()
       for {key, value} <- extra, do: Application.put_env(:imm_queue, key, value)
       Application.put_env(:imm_queue, :queues_and_streams, entries)
       Application.put_env(:imm_queue, :snapshot_path, ImmQueue.Harness.snapshot())

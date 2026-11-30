@@ -5,9 +5,9 @@ defmodule ImmQueue.Handlers.SQS do
   """
   @behaviour ImmQueue.Handler
 
-  alias BroadwaySQS.ReqClient.Request
   alias Broadway.Message, as: BroadwayMessage
   alias ImmQueue.{Channel, Config, Message, Pipeline}
+  alias ImmQueue.Handlers.SQS.Client
 
   @own_options [:endpoint, :broadway]
   @max_hide_seconds 43_200
@@ -96,15 +96,8 @@ defmodule ImmQueue.Handlers.SQS do
 
   defp hide(message, ms), do: BroadwayMessage.configure_ack(message, on_failure: {:nack, min(ceil(ms / 1000), @max_hide_seconds)})
 
-  defp call(channel, action, payload), do: Request.call("AmazonSQS." <> action, payload, request_options(channel))
-
-  defp request_options(channel) do
-    options = Config.options(channel)
-    config = options[:config] || []
-    {credentials, config} = Keyword.split(config, [:access_key_id, :secret_access_key, :token])
-    config = Keyword.put(config, :endpoint, endpoint(channel))
-    if credentials == [], do: config, else: Keyword.put(config, :credentials, credentials)
-  end
+  defp call(channel, action, payload),
+    do: Client.call(action, payload, endpoint(channel), Config.options(channel)[:config] || [])
 
   defp endpoint(channel) do
     options = Config.options(channel)

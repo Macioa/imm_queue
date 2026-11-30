@@ -53,7 +53,7 @@ defmodule ImmQueue.MixProject do
     ] ++ (handlers() |> Enum.flat_map(&handler_deps/1) |> Enum.uniq())
   end
 
-  defp handler_deps(:oban), do: [{:oban, "~> 2.19"}, {:jason, "~> 1.4"}]
+  defp handler_deps(:oban), do: [{:oban, "~> 2.19"}, {:jason, "~> 1.4"}, {:postgrex, "~> 0.19", only: :test}]
 
   defp handler_deps(:sqs),
     do: [

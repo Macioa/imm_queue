@@ -197,7 +197,7 @@ defmodule ImmQueue.Config do
     ttl = delivery[:ttl_seconds]
 
     refuse.(
-      (handler == :google_pubsub && ttl) && ttl not in 600..2_678_400,
+      handler == :google_pubsub && ttl && ttl not in 600..2_678_400,
       :ttl_seconds,
       "must be 600 to 2678400 on google_pubsub"
     )
@@ -213,7 +213,7 @@ defmodule ImmQueue.Config do
     first = resilience[:backoff_ms] || default_backoff_ms(handler)
     max = resilience[:backoff_max_ms] || @backoff_max_ms
 
-    refuse.((backoff && retries in [nil, 0]) && not google?, :backoff, "needs max_retries")
+    refuse.(backoff && retries in [nil, 0] && not google?, :backoff, "needs max_retries")
     refuse.(has?.(:backoff_ms) && is_nil(backoff), :backoff_ms, "needs backoff")
     refuse.(has?.(:backoff_max_ms) && is_nil(backoff), :backoff_max_ms, "needs backoff")
 

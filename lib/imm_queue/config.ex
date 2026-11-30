@@ -47,8 +47,55 @@ defmodule ImmQueue.Config do
             options: [type: :keyword_list, default: []]
           )
 
+  # The phoenix_pubsub options of a dedicated_phoenix entry
+  @dedicated_schema NimbleOptions.new!(
+                      query: [type: {:tuple, [:string, :string]}, required: true],
+                      interval: [type: :pos_integer],
+                      connect_timeout: [type: :pos_integer],
+                      resolver: [type: :atom],
+                      dispatcher: [type: :atom]
+                    )
+
+  @runner_schema NimbleOptions.new!(
+                   queues: [type: {:list, :string}, required: true],
+                   start: [type: {:list, :atom}, default: []]
+                 )
+
+  @doc "This server's `config :imm_queue, runner: [...]`. nil when it is not a runner."
+  def runner do
+    case Application.get_env(:imm_queue, :runner) do
+      nil -> nil
+      opts -> opts |> keyword() |> validate_runner!()
+    end
+  end
+
+  defp validate_runner!(opts) do
+    case NimbleOptions.validate(opts, @runner_schema) do
+      {:ok, [_ | _] = valid} -> valid
+      {:error, %{key: key} = error} -> refuse!(:runner, key, Exception.message(error))
+    end
+  end
+
+  @doc "A runner's queues must be dedicated_phoenix entries."
+  def check_runner!(_channels, nil), do: :ok
+
+  def check_runner!(channels, runner) do
+    if runner[:queues] == [], do: refuse!(:runner, :queues, "needs at least one queue")
+
+    for id <- runner[:queues] do
+      case Enum.find(channels, &(&1.id == id)) do
+        nil -> refuse!(:runner, :queues, "#{inspect(id)} names no channel")
+        %{run_on: :dedicated_phoenix} -> :ok
+        _ -> refuse!(:runner, :queues, "#{inspect(id)} must be run_on: :dedicated_phoenix")
+      end
+    end
+
+    :ok
+  end
+
   def load! do
     channels = validate!(Application.get_env(:imm_queue, :queues_and_streams, []))
+    check_runner!(channels, runner())
     Enum.each(channels, &compiled!/1)
     :persistent_term.put(__MODULE__, Map.new(channels, &{&1.id, &1}))
     channels
@@ -134,11 +181,12 @@ defmodule ImmQueue.Config do
 
     refuse.(handler == :oban && opts[:run_on] not in [nil, :cluster], :run_on, "must be :cluster on oban")
 
-    refuse.(
-      opts[:run_on] == :dedicated_phoenix && not match?({name, dns} when is_binary(name) and is_binary(dns), opts[:options][:query]),
-      :run_on,
-      "dedicated_phoenix needs options: [query: {node_name, dns_name}]"
-    )
+    if opts[:run_on] == :dedicated_phoenix do
+      case NimbleOptions.validate(opts[:options], @dedicated_schema) do
+        {:ok, _} -> :ok
+        {:error, error} -> refuse!(id, :run_on, "dedicated_phoenix options: " <> Exception.message(error))
+      end
+    end
 
     refuse.(
       type in [:queue, :logstream] && workers == [],

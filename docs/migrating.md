@@ -19,7 +19,9 @@ A `queue` or `pub_sub` can't become a Kafka `logstream`. `type` is fixed.
 
 ## Dedicated server
 
-Use the same entry on both servers:
+Same code, two builds. Only config differs.
+
+Both:
 
 ```elixir
 [
@@ -27,24 +29,29 @@ Use the same entry on both servers:
   type: :queue,
   workers: [MyApp.SendEmail],
   run_on: :dedicated_phoenix,
-  options: [query: {"handler", "handler.internal"}]
+  options: [query: {"runner", "localhost"}]
 ]
 ```
 
-- `"handler"`: node name before the `@`. Servers with this name run the queue. Others only send.
-- `"handler.internal"`: their DNS name.
-- The worker's code is only needed on the handler.
-- The handler app needs `children = [ImmQueue]`.
+Runner only:
+
+```elixir
+config :imm_queue, runner: [queues: ["emails"], start: [MyApp.Repo]]
+```
+
+- `"runner"`: the runner's node name before the `@`. `"localhost"`: its DNS name.
+- `ImmQueue.children/1` in `application.ex` starts only `ImmQueue` and `start` on the runner.
+- Without `runner` config, a server runs the queue if its node name matches `query`.
 
 Environment:
 
 ```
 RELEASE_DISTRIBUTION=name
-RELEASE_COOKIE=...              # same on both
-RELEASE_NODE=handler@<ip>       # main@<ip> on the main server
+RELEASE_COOKIE=...             # same on both
+RELEASE_NODE=runner@<ip>       # main@<ip> on the main server
 ```
 
-If no handler is connected, `send` still returns `{:ok, id}` and the message is lost. Use `oban` or a broker to keep messages.
+If no runner is connected, `send` still returns `{:ok, id}` and the message is lost. Use `oban` or a broker to keep messages.
 
 ## Change checks
 

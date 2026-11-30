@@ -24,7 +24,7 @@ config :imm_queue,
 
 ```elixir
 # application.ex, after the repo
-children = [MyApp.Repo, ImmQueue]
+children = ImmQueue.children([MyApp.Repo, ImmQueue, MyAppWeb.Endpoint])
 ```
 
 ```elixir

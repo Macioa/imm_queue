@@ -8,13 +8,21 @@ defmodule ImmQueue.Channel do
   def consumers(%{type: :queue, workers: workers, id: id}), do: [{id, workers}]
   def consumers(%{workers: workers, id: id}), do: Enum.map(workers, &{"#{id}.#{&1.id}", [&1]})
 
-  @doc "Does this server run the workers? A dedicated queue runs only on servers named in its `query`."
-  def runs_here?(%{run_on: :dedicated_phoenix, options: options}) do
+  @doc "Does this server run the workers? A dedicated queue runs on its runners, or on servers named in its `query`."
+  def runs_here?(%{run_on: :dedicated_phoenix} = channel), do: dedicated_here?(channel, ImmQueue.Config.runner())
+
+  def runs_here?(_channel), do: true
+
+  @doc "Does this server start anything for the channel? A runner leaves shared queues to other servers."
+  def starts_here?(_channel, nil), do: true
+  def starts_here?(%{run_on: run_on}, _runner), do: run_on in [:server, :dedicated_phoenix]
+
+  defp dedicated_here?(%{id: id}, [_ | _] = runner), do: id in runner[:queues]
+
+  defp dedicated_here?(%{options: options}, nil) do
     {name, _dns} = options[:query]
     node() |> to_string() |> String.split("@") |> hd() == name
   end
-
-  def runs_here?(_channel), do: true
 
   @doc "Messages in one lane run one at a time, in order. `nil` has no order."
   def lane(%{delivery: %{ordering: :unordered}}, _message), do: nil

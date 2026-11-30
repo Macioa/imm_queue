@@ -31,7 +31,28 @@ Only for `phoenix_pubsub`. `oban` is always `:cluster`.
 |---|---|
 | `:server` | The server that sent it |
 | `:cluster` | Any connected server |
-| `:dedicated_phoenix` | Only servers with the node name in `options: [query: ...]` |
+| `:dedicated_phoenix` | Only its runners. See [migrating](migrating.md) |
+
+## runner
+
+```elixir
+config :imm_queue, runner: [queues: ["emails"], start: [MyApp.Repo]]
+```
+
+| Option | Use | Default |
+|---|---|---|
+| `queues` | `dedicated_phoenix` ids this server runs. Required | |
+| `start` | Other children to start | `[]` |
+
+`:server` entries still run on a runner. Other handlers and `:cluster` entries don't start there.
+
+## dedicated_phoenix options
+
+| Option | Use |
+|---|---|
+| `query` | `{node_name, dns_name}`. Required |
+| `interval`, `connect_timeout`, `resolver` | DNSCluster's |
+| `dispatcher` | Phoenix.PubSub's |
 
 ## Worker options
 

@@ -1,5 +1,5 @@
 defmodule ImmQueue.ConfigTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case
   alias ImmQueue.Config
 
   @base [id: "c", type: :queue, workers: [MyApp.SendEmail]]
@@ -25,6 +25,49 @@ defmodule ImmQueue.ConfigTest do
     channel = fn name -> hd(Config.validate!([@base ++ [run_on: :dedicated_phoenix, options: [query: {name, "x.internal"}]]])) end
     assert ImmQueue.Channel.runs_here?(channel.(own))
     refute ImmQueue.Channel.runs_here?(channel.(other))
+  end
+
+  describe "runner" do
+    @dedicated [[id: "c", type: :queue, workers: [A], run_on: :dedicated_phoenix, options: [query: {"other", "localhost"}]], @topic]
+
+    defp as_runner(opts) do
+      Application.put_env(:imm_queue, :runner, opts)
+      on_exit(fn -> Application.delete_env(:imm_queue, :runner) end)
+    end
+
+    test "children: everything, or only ImmQueue and start" do
+      children = [Repo, {PubSub, name: X}, %{id: Cache, start: {Cache, :start_link, []}}, ImmQueue, Endpoint]
+      assert ImmQueue.children(children) == children
+      as_runner(queues: ["c"])
+      assert ImmQueue.children(children) == [ImmQueue]
+      as_runner(queues: ["c"], start: [Repo, PubSub])
+      assert ImmQueue.children(children) == [Repo, {PubSub, name: X}, ImmQueue]
+      as_runner(queues: ["c"], start: [Missing])
+      assert_raise ArgumentError, ~r/Missing/, fn -> ImmQueue.children(children) end
+    end
+
+    test "runs its queues whatever its node name, and leaves shared queues alone" do
+      [dedicated, topic] = Config.validate!(@dedicated)
+      refute ImmQueue.Channel.runs_here?(dedicated)
+      as_runner(queues: ["c"])
+      assert ImmQueue.Channel.runs_here?(dedicated)
+      assert ImmQueue.Channel.starts_here?(topic, Config.runner())
+      [shared] = Config.validate!([@base ++ [run_on: :cluster]])
+      refute ImmQueue.Channel.starts_here?(shared, Config.runner())
+    end
+
+    test "refused" do
+      channels = Config.validate!(@dedicated)
+
+      for opts <- [[], [queues: "c"], [queues: ["c"], start: "Repo"], [queues: ["c"], other: 1]] do
+        as_runner(opts)
+        assert_raise ArgumentError, ~r/:runner/, fn -> Config.runner() end
+      end
+
+      for queues <- [[], ["nope"], ["t"]] do
+        assert_raise ArgumentError, ~r/:runner, :queues/, fn -> Config.check_runner!(channels, queues: queues, start: []) end
+      end
+    end
   end
 
   test "accepts every config in the plan" do

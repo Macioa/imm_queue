@@ -6,7 +6,28 @@ defmodule ImmQueue do
   use Supervisor
   import Kernel, except: [send: 2]
 
-  alias ImmQueue.{Changes, Config, Handler, Message, Stats, Telemetry}
+  alias ImmQueue.{Changes, Channel, Config, Handler, Message, Stats, Telemetry}
+
+  @doc """
+  The app's children for this server. A runner (`config :imm_queue, runner: [queues: ["emails"], start: [MyApp.Repo]]`)
+  keeps only `ImmQueue` and its `start` modules. Any other server keeps them all.
+  """
+  def children(children), do: children(children, Config.runner())
+
+  defp children(children, nil), do: children
+
+  defp children(children, runner) do
+    modules = Enum.map(children, &child_module/1)
+
+    case [ImmQueue | runner[:start]] -- modules do
+      [] -> Enum.filter(children, &(child_module(&1) in [ImmQueue | runner[:start]]))
+      missing -> raise ArgumentError, "imm_queue runner: #{inspect(missing)} not in the app's children"
+    end
+  end
+
+  defp child_module({module, _args}), do: module
+  defp child_module(%{id: id}), do: id
+  defp child_module(module), do: module
 
   def start_link(opts \\ []), do: Supervisor.start_link(__MODULE__, opts, name: __MODULE__)
 
@@ -24,7 +45,7 @@ defmodule ImmQueue do
         %{id: :pg, start: {:pg, :start_link, [ImmQueue.Group]}},
         {Registry, keys: :unique, name: ImmQueue.Registry},
         {Task.Supervisor, name: ImmQueue.Tasks},
-        Stats | Enum.flat_map(channels, &Handler.child_specs/1)
+        Stats | channels |> Enum.filter(&Channel.starts_here?(&1, Config.runner())) |> Enum.flat_map(&Handler.child_specs/1)
       ],
       strategy: :one_for_one,
       max_restarts: 100

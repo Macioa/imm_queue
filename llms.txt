@@ -6,7 +6,7 @@
 
 - Declare: `config :imm_queue, queues_and_streams: [[id: "emails", type: :queue, workers: [MyApp.SendEmail]]]`
 - Use config.exs, never runtime.exs, for queues_and_streams.
-- Add `ImmQueue` to the supervision tree, after the repo.
+- application.ex: `children = ImmQueue.children([MyApp.Repo, ImmQueue, MyAppWeb.Endpoint])`. ImmQueue after the repo.
 - Worker: `@behaviour ImmQueue.Worker`, `perform(%ImmQueue.Message{})` returns :ok, {:ok, _} or {:error, _}.
 - Send: `ImmQueue.send(id, %{payload: map})`. Returns {:ok, message_id} or {:error, reason}.
 - Payloads are JSON. Workers read string keys: `message.payload["to"]`.
@@ -17,7 +17,7 @@
 - Not allowed: pub_sub on oban, sqs or kafka. queue on kafka. logstream on anything but kafka.
 - phoenix_pubsub: no guarantee, ttl_seconds or resilience. In memory.
 - run_on: :server | :cluster | :dedicated_phoenix, phoenix_pubsub only. oban is always :cluster.
-- :dedicated_phoenix requires `options: [query: {node_name, dns_name}]`. Same entry on every server. Only nodes with that name run it.
+- :dedicated_phoenix requires `options: [query: {node_name, dns_name}]`. Same entry on every server. The runner adds `config :imm_queue, runner: [queues: [id], start: [MyApp.Repo]]`.
 - Never run yet: google_pubsub. Never compiled or run yet: kafka.
 
 ## Docs

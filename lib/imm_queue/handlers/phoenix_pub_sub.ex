@@ -24,7 +24,12 @@ defmodule ImmQueue.Handlers.PhoenixPubSub do
 
   # DNSCluster connects the servers, and reconnects them
   defp discovery(%{run_on: :dedicated_phoenix, id: id, options: options}) do
-    opts = options |> Keyword.take(@discovery_options) |> Keyword.put(:name, Module.concat(DNSCluster, id))
+    opts =
+      options
+      |> Keyword.take(@discovery_options)
+      |> Keyword.put(:name, Module.concat(DNSCluster, id))
+      |> Keyword.put_new(:resolver, ImmQueue.Resolver)
+
     [Supervisor.child_spec({DNSCluster, opts}, id: {DNSCluster, id})]
   end
 

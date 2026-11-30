@@ -15,6 +15,9 @@ defmodule ImmQueue.Handler do
     kafka: ImmQueue.Handlers.Kafka
   }
 
+  # Only the configured handlers exist
+  @compile {:no_warn_undefined, Map.values(@modules)}
+
   def module(%{handler: handler}), do: Map.fetch!(@modules, handler)
   def child_specs(channel), do: module(channel).child_specs(channel)
   def publish(channel, message), do: module(channel).publish(channel, message)

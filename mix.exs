@@ -59,14 +59,14 @@ defmodule ImmQueue.MixProject do
     do: [
       {:broadway, "~> 1.2"},
       {:broadway_sqs, "~> 1.0"},
-      {:ex_aws_sqs, "~> 3.4"},
-      {:hackney, "~> 1.18 or ~> 2.0 or ~> 3.0 or ~> 4.0"}
+      {:req, "~> 0.5"},
+      {:jason, "~> 1.4"}
     ]
 
   defp handler_deps(:rabbitmq), do: [{:broadway, "~> 1.2"}, {:broadway_rabbitmq, "~> 0.8"}]
 
   defp handler_deps(:google_pubsub),
-    do: [{:broadway, "~> 1.2"}, {:broadway_cloud_pub_sub, "~> 0.9 or ~> 1.0"}]
+    do: [{:broadway, "~> 1.2"}, {:broadway_cloud_pub_sub, "~> 0.9 or ~> 1.0"}, {:goth, "~> 1.4"}]
 
   defp handler_deps(:kafka), do: [{:broadway, "~> 1.2"}, {:broadway_kafka, "~> 0.7"}]
   defp handler_deps(_), do: []

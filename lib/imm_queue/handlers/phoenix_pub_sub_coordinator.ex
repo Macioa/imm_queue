@@ -116,6 +116,5 @@ defmodule ImmQueue.Handlers.PhoenixPubSub.Coordinator do
   defp run_node(%{run_on: :server}, _name), do: node()
 
   defp run_node(%{run_on: :cluster}, name),
-    do:
-      ImmQueue.Group |> :pg.get_members(name) |> Enum.map(&node/1) |> Enum.uniq() |> Enum.random()
+    do: ImmQueue.Group |> :pg.get_members(name) |> Enum.map(&node/1) |> Enum.uniq() |> Enum.random()
 end

@@ -6,7 +6,7 @@ defmodule ImmQueue.Runner do
 
   alias ImmQueue.{Channel, Handler, Limiter, Message, Retry, Telemetry}
 
-  @type outcome :: :done | {:retry, non_neg_integer} | :redeliver
+  @type outcome :: :done | :failed | {:retry, non_neg_integer} | :redeliver
 
   @doc """
   Options: `attempt` (from 1), `limit` (cluster-wide limit on this consumer name, nil for none),
@@ -34,8 +34,8 @@ defmodule ImmQueue.Runner do
     attempt = opts[:attempt] || 1
 
     case run(channel, workers, message, opts) do
-      :done ->
-        :done
+      settled when settled in [:done, :failed] ->
+        settled
 
       {:retry, ms} ->
         Process.sleep(ms)
@@ -62,7 +62,7 @@ defmodule ImmQueue.Runner do
       :killed ->
         redeliver? = not Channel.at_most_once?(channel)
         Telemetry.message_exception(metadata, duration, :exit, :killed, not redeliver?)
-        if redeliver?, do: :redeliver, else: :done
+        if redeliver?, do: :redeliver, else: :failed
 
       {kind, reason} ->
         next = Retry.next(channel, attempt)
@@ -95,7 +95,7 @@ defmodule ImmQueue.Runner do
     case Handler.publish(target, copy) do
       :ok ->
         Telemetry.dead_letter(metadata)
-        :done
+        :failed
 
       {:error, reason} ->
         raise "could not dead-letter #{message.message_id} from #{channel.id} (attempt #{attempt}): #{inspect(reason)}"
@@ -107,7 +107,7 @@ defmodule ImmQueue.Runner do
     {:retry, ms}
   end
 
-  defp settle(:drop, _, _channel, _message, _metadata, _attempt), do: :done
+  defp settle(:drop, _, _channel, _message, _metadata, _attempt), do: :failed
 
   # A separate process, so a killed worker doesn't take the pipeline down
   defp execute(module, message) do

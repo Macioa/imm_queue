@@ -118,8 +118,7 @@ defmodule ImmQueue.Stats do
   def handle_info({:snapshot, node, counters, backlog}, state) do
     kept = Map.reject(state.backlog, fn {{_id, from}, _} -> from == node end)
 
-    {:noreply,
-     %{state | nodes: Map.put(state.nodes, node, counters), backlog: Map.merge(kept, backlog)}}
+    {:noreply, %{state | nodes: Map.put(state.nodes, node, counters), backlog: Map.merge(kept, backlog)}}
   end
 
   # Brokers can be slow, so polling happens outside this process
@@ -132,8 +131,7 @@ defmodule ImmQueue.Stats do
   def handle_info({:polled, numbers}, state) do
     others = Map.reject(state.backlog, fn {{_id, from}, _} -> from == node() end)
 
-    {:noreply,
-     %{state | backlog: Map.merge(others, Map.new(numbers, fn {id, n} -> {{id, node()}, n} end))}}
+    {:noreply, %{state | backlog: Map.merge(others, Map.new(numbers, fn {id, n} -> {{id, node()}, n} end))}}
   end
 
   def handle_info({:nodedown, node}, state) do

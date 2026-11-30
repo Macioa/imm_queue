@@ -1,0 +1,95 @@
+defmodule ImmQueue.ConfigTest do
+  use ExUnit.Case, async: true
+  alias ImmQueue.Config
+
+  @base [id: "c", type: :queue, workers: [MyApp.SendEmail]]
+  @dead [id: "d", type: :queue, workers: [MyApp.DeadEmail]]
+  @topic [id: "t", type: :pub_sub]
+  @log [id: "l", type: :logstream, workers: [MyApp.Order]]
+
+  test "minimum configs fill in every default" do
+    [q, p, l] = Config.validate!([@base, @topic, @log])
+    assert {q.handler, q.run_on, q.options} == {:phoenix_pubsub, :server, []}
+    assert q.delivery == %{ordering: :unordered, guarantee: :at_most_once, max_concurrency: 1, ttl_seconds: nil}
+    assert q.resilience == %{max_retries: 0, backoff: nil, backoff_ms: 1000, backoff_max_ms: 600_000, dead_letter_id: nil}
+    assert {p.handler, p.run_on, p.workers} == {:phoenix_pubsub, :server, []}
+    assert {l.handler, l.run_on, l.delivery.guarantee} == {:kafka, nil, :at_least_once}
+    assert [%{id: "MyApp.Order", start_from: :latest, filter_pattern: nil}] = l.workers
+    [g, o] = Config.validate!([@base ++ [handler: :google_pubsub], @dead ++ [handler: :oban]])
+    assert {g.resilience.max_retries, g.resilience.backoff_ms} == {:infinite, 10_000}
+    assert o.run_on == :cluster
+  end
+
+  test "accepts every config in the plan" do
+    for {_, entries} <- ImmQueue.Plan.configs(), do: assert([_ | _] = Config.validate!(entries))
+  end
+
+  q = fn extra -> quote(do: [@base ++ unquote(extra)]) end
+  on = fn handler, extra -> quote(do: [@base ++ [handler: unquote(handler)] ++ unquote(extra), @dead ++ [handler: unquote(handler)]]) end
+
+  refused = [
+    {:id, quote(do: [[type: :queue, workers: [A]]])},
+    {:id, quote(do: [@base, @base])},
+    {:dead_letter_id, on.(:oban, resilience: [dead_letter_id: "nope"])},
+    {:workers, quote(do: [[id: "c", type: :queue]])},
+    {:workers, quote(do: [[id: "c", type: :logstream]])},
+    {:filter_pattern, quote(do: [[id: "c", type: :queue, handler: :sqs, workers: [[module: A, filter_pattern: "attributes:x"]]]])},
+    {:start_from, quote(do: [[id: "c", type: :pub_sub, workers: [[module: A, start_from: :earliest]]]])},
+    {:run_on, q.(handler: :oban, run_on: :server)},
+    {:guarantee, q.(delivery: [guarantee: :at_least_once])},
+    {:ttl_seconds, q.(delivery: [ttl_seconds: 10])},
+    {:resilience, q.(resilience: [max_retries: 1])},
+    {:max_concurrency, q.(delivery: [ordering: :global_fifo, max_concurrency: 2])},
+    {:ordering, q.(handler: :google_pubsub, delivery: [ordering: :global_fifo])},
+    {:guarantee, q.(handler: :oban, delivery: [guarantee: :exactly_once])},
+    {:resilience, q.(handler: :oban, delivery: [guarantee: :at_most_once], resilience: [max_retries: 1])},
+    {:backoff, q.(handler: :oban, resilience: [backoff: :fixed])},
+    {:backoff, q.(handler: :oban, resilience: [max_retries: 0, backoff: :fixed])},
+    {:backoff_ms, q.(handler: :oban, resilience: [max_retries: 1, backoff_ms: 5])},
+    {:backoff_max_ms, q.(handler: :oban, resilience: [max_retries: 1, backoff: :fixed, backoff_max_ms: 5])},
+    {:backoff_ms, q.(handler: :oban, resilience: [max_retries: 1, backoff: :jitter, backoff_ms: 50, backoff_max_ms: 5])},
+    {:dead_letter_id, on.(:oban, resilience: [max_retries: :infinite, dead_letter_id: "d"])},
+    {:max_retries, on.(:google_pubsub, resilience: [max_retries: 3, dead_letter_id: "d"])},
+    {:max_retries, on.(:google_pubsub, resilience: [max_retries: 100, dead_letter_id: "d"])},
+    {:dead_letter_id, on.(:google_pubsub, resilience: [max_retries: 5])},
+    {:backoff, on.(:google_pubsub, resilience: [backoff: :fixed])},
+    {:backoff, on.(:google_pubsub, resilience: [backoff: :jitter])},
+    {:backoff_max_ms, on.(:google_pubsub, resilience: [backoff: :exponential, backoff_max_ms: 600_001])},
+    {:ttl_seconds, q.(handler: :google_pubsub, delivery: [ttl_seconds: 599])},
+    {:ttl_seconds, q.(handler: :google_pubsub, delivery: [ttl_seconds: 2_678_401])},
+    {:dead_letter_id, quote(do: [@base ++ [handler: :oban, resilience: [max_retries: 1, dead_letter_id: "t"]], @topic])},
+    {:max_concurrency, q.(delivery: [max_concurrency: 1.5])},
+    {:max_retries, q.(handler: :oban, resilience: [max_retries: "5"])},
+    {:ttl_seconds, q.(handler: :oban, delivery: [ttl_seconds: 1.0])}
+  ]
+
+  handlers =
+    for({:pub_sub, hs} <- [pub_sub: [:oban, :sqs, :kafka]], h <- hs, do: {:handler, quote(do: [@topic ++ [handler: unquote(h)]])}) ++
+      [{:handler, q.(handler: :kafka)}] ++
+      for(h <- [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub], do: {:handler, quote(do: [@log ++ [handler: unquote(h)]])}) ++
+      for(h <- [:sqs, :rabbitmq, :google_pubsub], do: {:run_on, q.(handler: h, run_on: :cluster)}) ++
+      [{:run_on, quote(do: [@log ++ [run_on: :cluster]])}]
+
+  for {{setting, entries}, index} <- Enum.with_index(refused ++ handlers) do
+    test "refuses #{index}: #{setting}" do
+      error = assert_raise ArgumentError, fn -> Config.validate!(unquote(entries)) end
+      assert error.message =~ inspect(unquote(setting))
+    end
+  end
+
+  test "filters" do
+    ok? = fn text, headers ->
+      {:ok, ast} = ImmQueue.Filter.parse(text)
+      ImmQueue.Filter.allows?(ast, headers)
+    end
+
+    us = %{"region" => "us"}
+    assert ok?.(~s(attributes.region = "us"), us)
+    refute ok?.(~s(attributes.region = "us"), %{})
+    assert ok?.(~s(attributes.region != "eu" AND attributes:region), us)
+    assert ok?.(~s[hasPrefix(attributes.region, "u") AND NOT (attributes:x OR attributes:y)], us)
+    refute ok?.(~s(-attributes:region), us)
+    assert {:error, _} = ImmQueue.Filter.parse("attributes.region = ")
+    assert {:error, _} = ImmQueue.Filter.parse("a b c")
+  end
+end

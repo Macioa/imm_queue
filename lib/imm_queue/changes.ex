@@ -33,8 +33,7 @@ defmodule ImmQueue.Changes do
 
     renamed =
       for id <- removed, removed != [] and added != [] do
-        {:warn,
-         "#{inspect(id)} :id: removed while #{inspect(added)} was added. If this is a rename, old messages stay behind"}
+        {:warn, "#{inspect(id)} :id: removed while #{inspect(added)} was added. If this is a rename, old messages stay behind"}
       end
 
     renamed ++

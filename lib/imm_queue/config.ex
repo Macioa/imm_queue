@@ -127,10 +127,10 @@ defmodule ImmQueue.Config do
       "is not allowed on #{handler}"
     )
 
-    refuse.(handler == :oban and opts[:run_on] == :server, :run_on, "must be :cluster on oban")
+    refuse.(handler == :oban && opts[:run_on] == :server, :run_on, "must be :cluster on oban")
 
     refuse.(
-      type in [:queue, :logstream] and workers == [],
+      type in [:queue, :logstream] && workers == [],
       :workers,
       "#{type} needs at least one worker"
     )
@@ -142,13 +142,13 @@ defmodule ImmQueue.Config do
       has_filter? = Keyword.has_key?(worker, :filter_pattern)
 
       refuse.(
-        type == :queue and has_filter? and handler != :google_pubsub,
+        type == :queue && has_filter? && handler != :google_pubsub,
         :filter_pattern,
         "on a queue needs google_pubsub"
       )
 
       refuse.(
-        Keyword.has_key?(worker, :start_from) and type != :logstream,
+        Keyword.has_key?(worker, :start_from) && type != :logstream,
         :start_from,
         "is for logstreams only"
       )
@@ -167,22 +167,22 @@ defmodule ImmQueue.Config do
   defp check_delivery!(handler, delivery, resilience, refuse) do
     has? = &Keyword.has_key?(delivery, &1)
     global? = delivery[:ordering] == :global_fifo
-    refuse.(global? and has?.(:max_concurrency), :max_concurrency, "is always 1 with global_fifo")
+    refuse.(global? && has?.(:max_concurrency), :max_concurrency, "is always 1 with global_fifo")
 
     refuse.(
-      global? and handler == :google_pubsub,
+      global? && handler == :google_pubsub,
       :ordering,
       "global_fifo is not available on google_pubsub"
     )
 
     refuse.(
-      delivery[:guarantee] == :exactly_once and handler != :google_pubsub,
+      delivery[:guarantee] == :exactly_once && handler != :google_pubsub,
       :guarantee,
       "exactly_once needs google_pubsub"
     )
 
     refuse.(
-      delivery[:guarantee] == :at_most_once and resilience != [] and handler != :phoenix_pubsub,
+      delivery[:guarantee] == :at_most_once && resilience != [] && handler != :phoenix_pubsub,
       :resilience,
       "is not allowed with at_most_once"
     )
@@ -197,7 +197,7 @@ defmodule ImmQueue.Config do
     ttl = delivery[:ttl_seconds]
 
     refuse.(
-      (handler == :google_pubsub and ttl) && ttl not in 600..2_678_400,
+      (handler == :google_pubsub && ttl) && ttl not in 600..2_678_400,
       :ttl_seconds,
       "must be 600 to 2678400 on google_pubsub"
     )
@@ -213,37 +213,37 @@ defmodule ImmQueue.Config do
     first = resilience[:backoff_ms] || default_backoff_ms(handler)
     max = resilience[:backoff_max_ms] || @backoff_max_ms
 
-    refuse.((backoff && retries in [nil, 0]) and not google?, :backoff, "needs max_retries")
-    refuse.(has?.(:backoff_ms) and is_nil(backoff), :backoff_ms, "needs backoff")
-    refuse.(has?.(:backoff_max_ms) and is_nil(backoff), :backoff_max_ms, "needs backoff")
+    refuse.((backoff && retries in [nil, 0]) && not google?, :backoff, "needs max_retries")
+    refuse.(has?.(:backoff_ms) && is_nil(backoff), :backoff_ms, "needs backoff")
+    refuse.(has?.(:backoff_max_ms) && is_nil(backoff), :backoff_max_ms, "needs backoff")
 
     refuse.(
-      has?.(:backoff_max_ms) and backoff == :fixed,
+      has?.(:backoff_max_ms) && backoff == :fixed,
       :backoff_max_ms,
       "is not allowed with fixed"
     )
 
     refuse.(
-      backoff in [:exponential, :jitter] and first > max,
+      backoff in [:exponential, :jitter] && first > max,
       :backoff_ms,
       "is above backoff_max_ms"
     )
 
     refuse.(
-      retries == :infinite and dead,
+      retries == :infinite && dead,
       :dead_letter_id,
       "is not allowed with infinite retries"
     )
 
     if google? do
       refuse.(
-        is_integer(retries) and retries not in 4..99,
+        is_integer(retries) && retries not in 4..99,
         :max_retries,
         "must be 4 to 99 on google_pubsub"
       )
 
       refuse.(
-        is_integer(retries) and is_nil(dead),
+        is_integer(retries) && is_nil(dead),
         :dead_letter_id,
         "is required with max_retries on google_pubsub"
       )
@@ -257,8 +257,7 @@ defmodule ImmQueue.Config do
       refuse.(backoff in [:fixed, :jitter], :backoff, "must be exponential on google_pubsub")
 
       for key <- [:backoff_ms, :backoff_max_ms],
-          do:
-            refuse.((resilience[key] || 0) > 600_000, key, "must be 0 to 600000 on google_pubsub")
+          do: refuse.((resilience[key] || 0) > 600_000, key, "must be 0 to 600000 on google_pubsub")
     end
   end
 
@@ -312,8 +311,7 @@ defmodule ImmQueue.Config do
         ttl_seconds: opts[:delivery][:ttl_seconds]
       },
       resilience: %{
-        max_retries:
-          opts[:resilience][:max_retries] || if(handler == :google_pubsub, do: :infinite, else: 0),
+        max_retries: opts[:resilience][:max_retries] || if(handler == :google_pubsub, do: :infinite, else: 0),
         backoff: opts[:resilience][:backoff],
         backoff_ms: opts[:resilience][:backoff_ms] || default_backoff_ms(handler),
         backoff_max_ms: opts[:resilience][:backoff_max_ms] || @backoff_max_ms,

@@ -8,7 +8,7 @@
 - Use config.exs, never runtime.exs, for queues_and_streams.
 - Add `ImmQueue` to the supervision tree, after the repo.
 - Worker: `@behaviour ImmQueue.Worker`, `perform(%ImmQueue.Message{})` returns :ok, {:ok, _} or {:error, _}.
-- Publish: `ImmQueue.publish(id, %{payload: map})`. Returns {:ok, message_id} or {:error, reason}.
+- Send: `ImmQueue.send(id, %{payload: map})`. Returns {:ok, message_id} or {:error, reason}.
 - Payloads are JSON. Workers read string keys: `message.payload["to"]`.
 - `ordering: :partitioned_fifo` requires `partition_key` on every message.
 - Add both libraries: imm_queue and imm_queue_dep_manager. Do not add handler packages by hand.

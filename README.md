@@ -37,7 +37,7 @@ end
 ```
 
 ```elixir
-ImmQueue.publish("emails", %{payload: %{to: "a@b.c"}})
+ImmQueue.send("emails", %{payload: %{to: "a@b.c"}})
 ```
 
 ## Migrate

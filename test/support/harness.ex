@@ -33,7 +33,7 @@ defmodule ImmQueue.Harness do
     key = extra[:partition_key] || "k"
 
     {:ok, message_id} =
-      ImmQueue.publish(id, Map.merge(%{payload: payload, headers: %{"region" => "us"}, partition_key: key}, Map.new(extra)))
+      ImmQueue.send(id, Map.merge(%{payload: payload, headers: %{"region" => "us"}, partition_key: key}, Map.new(extra)))
 
     message_id
   end

@@ -44,7 +44,7 @@ RELEASE_COOKIE=...              # same on both
 RELEASE_NODE=handler@<ip>       # main@<ip> on the main server
 ```
 
-If no handler is connected, `publish` still returns `{:ok, id}` and the message is lost. Use `oban` or a broker to keep messages.
+If no handler is connected, `send` still returns `{:ok, id}` and the message is lost. Use `oban` or a broker to keep messages.
 
 ## Change checks
 

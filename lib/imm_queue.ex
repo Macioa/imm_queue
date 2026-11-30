@@ -4,6 +4,7 @@ defmodule ImmQueue do
   (after the repo, if any channel runs on Oban).
   """
   use Supervisor
+  import Kernel, except: [send: 2]
 
   alias ImmQueue.{Changes, Config, Handler, Message, Stats, Telemetry}
 
@@ -30,8 +31,8 @@ defmodule ImmQueue do
     )
   end
 
-  @doc "Publish a message (`payload`, and optionally `message_id`, `headers`, `partition_key`, `delay_until`)."
-  def publish(id, message) do
+  @doc "Send a message (`payload`, and optionally `message_id`, `headers`, `partition_key`, `delay_until`)."
+  def send(id, message) do
     channel = Config.fetch!(id)
 
     Telemetry.span_publish(channel, fn ->

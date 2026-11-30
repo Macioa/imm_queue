@@ -29,7 +29,7 @@ Only for `phoenix_pubsub`. `oban` is always `:cluster`.
 
 | Value | Runs on |
 |---|---|
-| `:server` | The server that published |
+| `:server` | The server that sent it |
 | `:cluster` | Any connected server |
 | `:dedicated_phoenix` | Only servers with the node name in `options: [query: ...]` |
 
@@ -72,7 +72,7 @@ Invalid config stops startup and names the setting.
 ## Message
 
 ```elixir
-ImmQueue.publish("emails", %{payload: %{to: "a@b.c"}})
+ImmQueue.send("emails", %{payload: %{to: "a@b.c"}})
 ```
 
 | Field | Use |

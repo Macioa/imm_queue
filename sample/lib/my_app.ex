@@ -33,7 +33,7 @@ defmodule MyApp.Publisher do
   def run do
     for n <- 1..4 do
       {:ok, _} =
-        ImmQueue.publish("emails", %{
+        ImmQueue.send("emails", %{
           message_id: ImmQueue.Message.generate_id(),
           payload: %{n: n, sleep: if(n == 4, do: 600, else: 0)},
           headers: %{region: "us"},

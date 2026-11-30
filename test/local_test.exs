@@ -47,12 +47,12 @@ defmodule ImmQueue.LocalTest do
     assert ordered_per_key?(runs)
     assert max_parallel(runs) in 2..5
     assert by(runs, MyApp.SendEmailBackup) != []
-    assert {:error, "partition_key is required"} = ImmQueue.publish("emails", %{payload: 1})
+    assert {:error, "partition_key is required"} = ImmQueue.send("emails", %{payload: 1})
   end
 
   test "P1, P2, P3" do
     fresh!(get(:p1))
-    assert {:ok, _} = ImmQueue.publish("order_placed", %{payload: 1})
+    assert {:ok, _} = ImmQueue.send("order_placed", %{payload: 1})
     assert {:ok, _} = boot(get(:p2))
     send_message("order_placed", %{n: 1})
     assert runs() |> starts() |> Enum.map(&elem(&1, 1)) |> Enum.sort() == [MyApp.Audit, MyApp.Welcome]
@@ -85,7 +85,7 @@ defmodule ImmQueue.LocalTest do
 
   test "messages" do
     fresh!(get(:q1))
-    assert {:ok, id} = ImmQueue.publish("emails", payload: %{a: [1]}, headers: %{"x" => "y"})
+    assert {:ok, id} = ImmQueue.send("emails", payload: %{a: [1]}, headers: %{"x" => "y"})
     assert [{:start, _, message, _, _} | _] = runs()
     assert byte_size(id) == 32
     assert %{message_id: ^id, headers: %{"x" => "y"}, payload: %{"a" => [1]}, partition_key: nil} = message
@@ -93,9 +93,9 @@ defmodule ImmQueue.LocalTest do
     send_message("emails", %{}, delay_until: at)
     assert runs(300) == []
     assert [_, _] = runs(800)
-    assert {:error, _} = ImmQueue.publish("emails", %{payload: self()})
+    assert {:error, _} = ImmQueue.send("emails", %{payload: self()})
     fresh!(get(:p2))
-    assert {:error, _} = ImmQueue.publish("order_placed", %{payload: 1, delay_until: DateTime.utc_now()})
+    assert {:error, _} = ImmQueue.send("order_placed", %{payload: 1, delay_until: DateTime.utc_now()})
 
     for handler <- [:google_pubsub, :kafka] do
       type = if handler == :kafka, do: :logstream, else: :queue

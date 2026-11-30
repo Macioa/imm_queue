@@ -44,7 +44,7 @@ defmodule ImmQueue.Stats do
   end
 
   @doc "Add to one counter on this server."
-  def add(key, n \ 1), do: :ets.update_counter(__MODULE__, key, n, {nil, 0})
+  def add(key, n \\ 1), do: :ets.update_counter(__MODULE__, key, n, {nil, 0})
 
   @impl true
   def init(_) do
@@ -63,7 +63,7 @@ defmodule ImmQueue.Stats do
     :net_kernel.monitor_nodes(true)
     :timer.send_interval(@snapshot_ms, :snapshot)
     :timer.send_interval(@backlog_ms, :poll)
-    send(self(), :poll)
+    Process.send_after(self(), :poll, 1_000)
     {:ok, %{table: table, nodes: %{}, previous: %{}, backlog: %{}}}
   end
 

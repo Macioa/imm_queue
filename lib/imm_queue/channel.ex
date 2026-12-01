@@ -2,7 +2,7 @@ defmodule ImmQueue.Channel do
   @moduledoc "A config entry with every default filled in."
 
   @type t :: %__MODULE__{}
-  defstruct [:id, :type, :handler, :run_on, :delivery, :resilience, workers: [], options: []]
+  defstruct [:id, :type, :handler, :run_on, :delivery, :resilience, workers: [], options: [], events: [custom: [], handlers: []]]
 
   @doc "Independent readers: one for a queue, one per worker otherwise. Each is `{name, workers}`."
   def consumers(%{type: :queue, workers: workers, id: id}), do: [{id, workers}]

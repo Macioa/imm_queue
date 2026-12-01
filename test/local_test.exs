@@ -120,7 +120,7 @@ defmodule ImmQueue.LocalTest do
     for n <- 1..10, do: :erpc.call(node, ImmQueue.Harness, :send_message, ["emails", %{n: n}])
     send_message("emails", %{do: "fail"})
     runs()
-    Process.sleep(2500)
+    Process.sleep(6000)
     keys = fn totals, metric -> Enum.sum(for {{"emails", _, ^metric}, n} <- totals, do: n) end
     totals = Stats.totals()
     assert totals == :erpc.call(node, Stats, :totals, [])

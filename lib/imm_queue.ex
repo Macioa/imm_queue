@@ -6,7 +6,7 @@ defmodule ImmQueue do
   use Supervisor
   import Kernel, except: [send: 2]
 
-  alias ImmQueue.{Changes, Channel, Config, Handler, Message, Stats, Telemetry}
+  alias ImmQueue.{Changes, Channel, Config, Events, Handler, Message, Stats, Telemetry}
 
   @doc """
   The app's children for this server. A runner (`config :imm_queue, runner: [queues: ["emails"], start: [MyApp.Repo]]`)
@@ -35,6 +35,7 @@ defmodule ImmQueue do
   def init(_opts) do
     channels = Config.load!()
     Changes.check!(channels)
+    Events.attach(channels)
 
     Supervisor.init(
       [
@@ -51,6 +52,10 @@ defmodule ImmQueue do
       max_restarts: 100
     )
   end
+
+  @doc "Emit a custom event, declared in `events: [custom: [...]]`."
+  def event(id, name, measurements \\ %{}, metadata \\ %{}),
+    do: id |> Config.fetch!() |> Events.emit(name, measurements, metadata)
 
   @doc "Send a message (`payload`, and optionally `message_id`, `headers`, `partition_key`, `delay_until`)."
   def send(id, message) do

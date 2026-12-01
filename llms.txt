@@ -20,6 +20,9 @@
 - :dedicated_phoenix requires `options: [query: {node_name, dns_name}]`. Same entry on every server. The runner adds `config :imm_queue, runner: [queues: [id], start: [MyApp.Repo]]`.
 - Move a queue to a runner by config only. Never change application.ex or worker code for it.
 - A runner does not start oban, brokers or :cluster entries, so its workers cannot send to oban or brokers.
+- Events: `events: [custom: [:bounced], handlers: [MyApp.EmailEvents]]`, at the top level for every entry or in an entry for that one. Emit with `ImmQueue.event(id, :bounced, measurements, metadata)`. Undeclared names raise.
+- Event handler: `@behaviour ImmQueue.EventHandler`, `handle_event([:imm_queue, :custom, :bounced], measurements, metadata)`. Needs a catch-all clause: it also gets built-in events.
+- A dedicated entry's `events`, like the rest of it, must be the same on the runner.
 - Node name and cookie are RELEASE_NODE and RELEASE_COOKIE, not config.
 - Never run yet: google_pubsub. Never compiled or run yet: kafka.
 

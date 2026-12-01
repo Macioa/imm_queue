@@ -14,6 +14,7 @@ defmodule ImmQueue.Telemetry do
   | `[:imm_queue, :message, :retry]` | `attempt`, `delay_ms` | |
   | `[:imm_queue, :message, :dead_letter]` | `count` | |
   | `[:imm_queue, :backlog]` | the handler's numbers | |
+  | `[:imm_queue, :custom, name]` | the app's | the app's |
 
   One `:message, :start` is one attempt. `final` is true when no further attempt follows.
   """
@@ -30,7 +31,11 @@ defmodule ImmQueue.Telemetry do
     [:imm_queue, :backlog]
   ]
 
+  @doc "The built-in events."
   def events, do: @events
+
+  @doc "A custom event's full name."
+  def custom(name), do: [:imm_queue, :custom, name]
 
   def metadata(channel, worker \\ nil),
     do: %{

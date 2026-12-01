@@ -36,6 +36,12 @@ defmodule ImmQueue.Config do
     start_from: [type: {:in, [:earliest, :latest]}]
   ]
 
+  @events [
+    custom: [type: {:list, :atom}, default: []],
+    handlers: [type: {:list, :atom}, default: []]
+  ]
+  @events_schema NimbleOptions.new!(@events)
+
   @schema NimbleOptions.new!(
             id: [type: :string, required: true],
             type: [type: {:in, [:queue, :pub_sub, :logstream]}, required: true],
@@ -44,7 +50,8 @@ defmodule ImmQueue.Config do
             workers: [type: {:list, {:or, [:atom, keyword_list: @worker]}}, default: []],
             delivery: [type: :keyword_list, keys: @delivery, default: []],
             resilience: [type: :keyword_list, keys: @resilience, default: []],
-            options: [type: :keyword_list, default: []]
+            options: [type: :keyword_list, default: []],
+            events: [type: :keyword_list, keys: @events, default: []]
           )
 
   # The phoenix_pubsub options of a dedicated_phoenix entry
@@ -62,6 +69,14 @@ defmodule ImmQueue.Config do
                  )
 
   @dashboard_schema NimbleOptions.new!(max_period: [type: {:in, ImmQueue.History.periods()}, default: :hour])
+
+  @doc "`config :imm_queue, events: [custom: [...], handlers: [...]]`, for every entry."
+  def events do
+    case :imm_queue |> Application.get_env(:events, []) |> keyword() |> NimbleOptions.validate(@events_schema) do
+      {:ok, opts} -> opts
+      {:error, %{key: key} = error} -> refuse!(:events, key, Exception.message(error))
+    end
+  end
 
   @doc "`config :imm_queue, dashboard: [max_period: :hour]`. How far back counts are kept."
   def dashboard do
@@ -108,8 +123,16 @@ defmodule ImmQueue.Config do
     check_runner!(channels, runner())
     dashboard()
     Enum.each(channels, &compiled!/1)
+    event_handlers!(:events, events())
+    Enum.each(channels, &event_handlers!(&1.id, &1.events))
     :persistent_term.put(__MODULE__, Map.new(channels, &{&1.id, &1}))
     channels
+  end
+
+  defp event_handlers!(id, events) do
+    for module <- events[:handlers],
+        not (Code.ensure_loaded?(module) and function_exported?(module, :handle_event, 3)),
+        do: refuse!(id, :handlers, "#{inspect(module)} has no handle_event/3")
   end
 
   defp compiled!(channel) do
@@ -154,6 +177,7 @@ defmodule ImmQueue.Config do
       entry
       |> Keyword.replace_lazy(:options, &keyword/1)
       |> Keyword.replace_lazy(:workers, &workers/1)
+      |> Keyword.replace_lazy(:events, &keyword/1)
 
     opts =
       case NimbleOptions.validate(entry, @schema) do
@@ -366,6 +390,7 @@ defmodule ImmQueue.Config do
       run_on: opts[:run_on] || @default_run_on[handler],
       workers: Enum.map(opts[:workers], &worker/1),
       options: opts[:options],
+      events: opts[:events],
       delivery: %{
         ordering: opts[:delivery][:ordering],
         guarantee:

@@ -16,6 +16,7 @@ config :imm_queue, queues_and_streams: [entry, ...]
 | `delivery` | See below | |
 | `resilience` | See below | |
 | `options` | Passed to the handler. See [handlers](handlers.md) | `[]` |
+| `events` | Events and handlers of this entry. See below | `[]` |
 
 | Type | Each message goes to | Handlers |
 |---|---|---|
@@ -121,6 +122,15 @@ config :imm_queue, dashboard: [max_period: :day]
 | `max_period` | `:second`, `:minute`, `:hour`, `:six_hours`, `:twelve_hours`, `:day`, `:week`, `:month` | `:hour` |
 
 Counts are kept in memory this far back. Size depends on the number of queues, not on volume.
+
+## events
+
+Top level for every entry, or in an entry for that one. See [telemetry](telemetry.md).
+
+| Option | Values | Default |
+|---|---|---|
+| `custom` | Event names the app emits | `[]` |
+| `handlers` | Modules with `handle_event/3` | `[]` |
 
 ## Other settings
 

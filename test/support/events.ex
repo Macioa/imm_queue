@@ -23,6 +23,8 @@ defmodule ImmQueue.TestEvents do
 end
 
 defmodule ImmQueue.LedgerProbe do
+  def forget(node), do: :sys.replace_state(ImmQueue.Nodes, &%{&1 | nodes: Map.delete(&1.nodes, node)})
+
   def once(collector, key, ms) do
     ImmQueue.Ledger.once(key, fn ->
       send(collector, {:ran, key, node()})

@@ -24,7 +24,7 @@ defmodule ImmQueue.NodeFailureTest do
   defp cluster(entries, nodes, extra \\ []) do
     fresh!(entries, extra)
     for node <- nodes, do: Peers.boot(node, entries, extra)
-    wait(fn -> length(Nodes.status().nodes) == 1 + length(nodes) end)
+    wait(fn -> Enum.all?([node() | nodes], &(length(:erpc.call(&1, ImmQueue, :nodes, []).nodes) == 1 + length(nodes))) end)
   end
 
   defp peer, do: elem(Peers.start(), 1)
@@ -81,7 +81,7 @@ defmodule ImmQueue.NodeFailureTest do
 
     assert Dashboard.menu_link(%{}, %{}) == {:ok, "Queues (1 DOWN)"}
     page = html()
-    for text <- ["NODE DOWN: #{a}", "still down", ">UP<", "recovered", "lost"], do: assert(page =~ text)
+    for text <- ["NODE DOWN: #{a}", "still down", ">up<", "recovered", "lost"], do: assert(page =~ text)
 
     c = peer()
     Peers.boot(c, entries, extra)
@@ -118,7 +118,27 @@ defmodule ImmQueue.NodeFailureTest do
     dying = all |> List.delete(node()) |> Enum.take(2)
     assert first in [node() | dying]
     Enum.each(dying, &halt/1)
-    assert events(Shared, [:node, :down], 4000) |> Enum.map(&elem(&1, 1).affected_node) |> Enum.sort() == Enum.sort(dying)
+    assert events(Shared, [:node, :down], 7000) |> Enum.map(&elem(&1, 1).affected_node) |> Enum.sort() == Enum.sort(dying)
+  end
+
+  test "a beat that arrives after the disconnect" do
+    a = peer()
+    cluster([entry("emails")], [a], events: [handlers: [Shared]])
+    info = :sys.get_state(Nodes).nodes[a]
+    halt(a)
+    wait(fn -> a not in Node.list() end)
+    send(Nodes, {:beat, info, %{}})
+    assert [{_, %{affected_node: ^a}}] = events(Shared, [:node, :down], 4000)
+  end
+
+  test "the chosen reporter does not know: another server reports, once" do
+    [a, b] = [peer(), peer()]
+    cluster([entry("emails")], [a, b], events: [handlers: [Shared]])
+    [first | _] = Enum.sort([node(), a, b])
+    dying = Enum.find([a, b], &(&1 != first))
+    :erpc.call(first, ImmQueue.LedgerProbe, :forget, [dying])
+    halt(dying)
+    assert [{_, %{affected_node: ^dying}}] = events(Shared, [:node, :down], 8000)
   end
 
   test "at_most_once: running jobs are lost and counted, not run again" do

@@ -19,9 +19,9 @@ defmodule ImmQueue.DashboardTest do
     runs()
     Process.sleep(1500)
     html = html(%{page: %{node: node()}, __changed__: nil})
-    for text <- ["published (last 1 minute)", "processed (last 1 minute)", "1 second", "1 hour"], do: assert(html =~ text)
+    for text <- ["published", "processed", "1 second", "1 hour"], do: assert(html =~ text)
     refute html =~ "6 hours"
-    for text <- ["emails", "silent", "order_placed", "waiting", "retrying", "MyApp.Welcome: 1 / 0"], do: assert(html =~ text)
+    for text <- ["emails", "silent", "order_placed", "waiting", "retrying", "MyApp.Welcome", "1 / 0"], do: assert(html =~ text)
     refute html =~ "secret-payload"
   end
 

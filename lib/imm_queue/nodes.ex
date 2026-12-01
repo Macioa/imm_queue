@@ -8,6 +8,8 @@ defmodule ImmQueue.Nodes do
   @beat_ms 1_000
   # Long enough for a disconnect to reach every server
   @settle_ms 1_000
+  # Then any server reports, in case the chosen one does not know
+  @fallback_ms 3_000
   @keep 50
 
   def start_link(_), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
@@ -47,10 +49,12 @@ defmodule ImmQueue.Nodes do
   @impl true
   def handle_info(:beat, state) do
     share(state)
-    {:noreply, state |> prune() |> report()}
+    {:noreply, state |> prune() |> disconnected() |> report()}
   end
 
   def handle_info({:beat, info, incidents}, state) do
+    # A new server hears back at once
+    if not is_map_key(state.nodes, info.node), do: share(state)
     state = %{state | incidents: merge(state.incidents, incidents)}
     # Back within the settle time is a blip, unless it restarted
     pending = Map.delete(state.pending, {info.node, info.boot})
@@ -91,19 +95,24 @@ defmodule ImmQueue.Nodes do
     end
   end
 
+  # A last beat can arrive after the disconnect
+  defp disconnected(state),
+    do: (Map.keys(state.nodes) -- [node() | Node.list()]) |> Enum.reduce(state, &gone(&2, &1, :lost))
+
   # One server reports. If it goes down first, the next one still has it pending.
   defp report(state) do
-    open = for {_, i} <- state.incidents, is_nil(i.up_at), do: {i.node, i.boot}
-    state = %{state | pending: Map.drop(state.pending, open)}
+    state = %{state | pending: Map.reject(state.pending, fn {_, p} -> Enum.any?(state.incidents, &reported?(&1, p)) end)}
 
     case leader?(state) do
-      true -> state |> report_down() |> report_up()
-      false -> state
+      true -> state |> report_down(mono()) |> report_up()
+      false -> report_down(state, mono() - @fallback_ms)
     end
   end
 
-  defp report_down(state) do
-    {due, pending} = Map.split_with(state.pending, fn {_, p} -> p.due <= mono() end)
+  defp reported?({_, i}, p), do: {i.node, i.boot} == {p.node, p.boot} and (is_nil(i.up_at) or i.up_at >= p.down_at)
+
+  defp report_down(state, time) do
+    {due, pending} = Map.split_with(state.pending, fn {_, p} -> p.due <= time end)
 
     for {_, p} <- due, reduce: %{state | pending: pending} do
       state ->

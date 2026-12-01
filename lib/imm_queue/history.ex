@@ -21,6 +21,8 @@ defmodule ImmQueue.History do
   @doc "The periods up to and including `max`."
   def periods(max), do: Enum.take(periods(), Enum.find_index(periods(), &(&1 == max)) + 1)
 
+  def seconds(period), do: elem(@periods[period], 0)
+
   def label(period) do
     {_seconds, _step, label} = @periods[period]
     label

@@ -78,6 +78,19 @@ defmodule ImmQueue.Config do
     end
   end
 
+  @nodes_schema NimbleOptions.new!(
+                  recover_after_ms: [type: :pos_integer, default: 5_000],
+                  remember_ms: [type: :pos_integer, default: 3_600_000]
+                )
+
+  @doc "`config :imm_queue, nodes: [...]`. What happens when a server goes down."
+  def nodes do
+    case :imm_queue |> Application.get_env(:nodes, []) |> keyword() |> NimbleOptions.validate(@nodes_schema) do
+      {:ok, opts} -> opts
+      {:error, %{key: key} = error} -> refuse!(:nodes, key, Exception.message(error))
+    end
+  end
+
   @doc "`config :imm_queue, dashboard: [max_period: :hour]`. How far back counts are kept."
   def dashboard do
     case :imm_queue |> Application.get_env(:dashboard, []) |> keyword() |> NimbleOptions.validate(@dashboard_schema) do
@@ -122,6 +135,7 @@ defmodule ImmQueue.Config do
     channels = validate!(Application.get_env(:imm_queue, :queues_and_streams, []))
     check_runner!(channels, runner())
     dashboard()
+    nodes()
     Enum.each(channels, &compiled!/1)
     event_handlers!(:events, events())
     Enum.each(channels, &event_handlers!(&1.id, &1.events))
@@ -253,12 +267,12 @@ defmodule ImmQueue.Config do
       end
     end)
 
-    check_delivery!(handler, delivery, resilience, refuse)
+    check_delivery!(handler, opts[:run_on], delivery, resilience, refuse)
     check_resilience!(handler, resilience, refuse)
     opts
   end
 
-  defp check_delivery!(handler, delivery, resilience, refuse) do
+  defp check_delivery!(handler, run_on, delivery, resilience, refuse) do
     has? = &Keyword.has_key?(delivery, &1)
     global? = delivery[:ordering] == :global_fifo
     refuse.(global? && has?.(:max_concurrency), :max_concurrency, "is always 1 with global_fifo")
@@ -282,8 +296,13 @@ defmodule ImmQueue.Config do
     )
 
     if handler == :phoenix_pubsub do
-      for key <- [:guarantee, :ttl_seconds],
-          do: refuse.(has?.(key), key, "is not allowed on phoenix_pubsub")
+      refuse.(has?.(:ttl_seconds), :ttl_seconds, "is not allowed on phoenix_pubsub")
+
+      refuse.(
+        delivery[:guarantee] == :at_least_once && run_on in [nil, :server],
+        :guarantee,
+        "at_least_once on phoenix_pubsub needs run_on: :cluster or :dedicated_phoenix"
+      )
 
       refuse.(resilience != [], :resilience, "is not allowed on phoenix_pubsub")
     end
@@ -394,10 +413,7 @@ defmodule ImmQueue.Config do
       delivery: %{
         ordering: opts[:delivery][:ordering],
         guarantee:
-          if(handler == :phoenix_pubsub,
-            do: :at_most_once,
-            else: opts[:delivery][:guarantee] || :at_least_once
-          ),
+          opts[:delivery][:guarantee] || if(handler == :phoenix_pubsub, do: :at_most_once, else: :at_least_once),
         max_concurrency:
           if(opts[:delivery][:ordering] == :global_fifo,
             do: 1,

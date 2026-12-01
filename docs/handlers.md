@@ -12,7 +12,7 @@ config :imm_queue, google_pubsub: [project: "my-project", goth: MyApp.Goth]
 
 | Handler | Runs on | Own options | Know |
 |---|---|---|---|
-| `phoenix_pubsub` | Phoenix.PubSub | `dispatcher`. Dedicated: DNSCluster's `query`, `interval`, `connect_timeout`, `resolver` | In memory. Messages are lost on restart |
+| `phoenix_pubsub` | Phoenix.PubSub | `dispatcher`. Dedicated: DNSCluster's `query`, `interval`, `connect_timeout`, `resolver` | In memory. Waiting messages are lost on restart |
 | `oban` | Oban | `repo` (default: first Ecto repo), `migrate: false` | Creates its table at startup |
 | `sqs` | BroadwaySQS | `endpoint` | Ordered queues are FIFO. A message hides for 60 s while it runs: raise `visibility_timeout` for slow workers |
 | `rabbitmq` | BroadwayRabbitMQ | `partitions`, `arguments`, `policy` | Ordered queues run on one server, others stand by. Ordered retries wait in place |

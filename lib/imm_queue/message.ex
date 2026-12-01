@@ -6,7 +6,8 @@ defmodule ImmQueue.Message do
 
   @type t :: %__MODULE__{}
   @fields [:message_id, :payload, :headers, :partition_key, :delay_until]
-  defstruct @fields ++ [:channel, :published_at]
+  @internal [:channel, :published_at, :delivery_id]
+  defstruct @fields ++ @internal
 
   def new(channel, attrs) do
     attrs = Map.new(attrs, fn {key, value} -> {to_string(key), value} end)
@@ -27,7 +28,8 @@ defmodule ImmQueue.Message do
          partition_key: if(channel.delivery.ordering == :unordered, do: nil, else: key),
          delay_until: delay,
          channel: channel.id,
-         published_at: now()
+         published_at: now(),
+         delivery_id: generate_id()
        }}
     end
   end
@@ -41,7 +43,7 @@ defmodule ImmQueue.Message do
   def from_map(map) do
     struct(
       __MODULE__,
-      for(key <- @fields ++ [:channel, :published_at], do: {key, map[to_string(key)]})
+      for(key <- @fields ++ @internal, do: {key, map[to_string(key)]})
     )
   end
 

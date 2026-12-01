@@ -13,7 +13,9 @@ defmodule ImmQueue.Stats do
     [:message, :stop],
     [:message, :exception],
     [:message, :retry],
-    [:message, :dead_letter]
+    [:message, :dead_letter],
+    [:message, :lost],
+    [:message, :recovered]
   ]
 
   def start_link(_), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
@@ -94,9 +96,11 @@ defmodule ImmQueue.Stats do
   defp metrics([:message, :retry], _, _), do: [:retried]
   defp metrics([:message, :dead_letter], _, _), do: [:dead]
 
+  defp metrics([:message, outcome], _, _) when outcome in [:lost, :recovered], do: [outcome]
+
   # What the dashboard shows over a period
   defp shown?({:bucket, _}), do: true
-  defp shown?(metric), do: metric in [:published, :processed, :failed, :dead]
+  defp shown?(metric), do: metric in [:published, :processed, :failed, :dead, :lost, :recovered]
 
   defp bucket(duration) do
     ms = max(System.convert_time_unit(duration, :native, :microsecond) / 1000, 0.01)

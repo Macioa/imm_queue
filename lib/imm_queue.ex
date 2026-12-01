@@ -46,6 +46,8 @@ defmodule ImmQueue do
         %{id: :pg, start: {:pg, :start_link, [ImmQueue.Group]}},
         {Registry, keys: :unique, name: ImmQueue.Registry},
         {Task.Supervisor, name: ImmQueue.Tasks},
+        ImmQueue.Ledger,
+        ImmQueue.Nodes,
         Stats | channels |> Enum.filter(&Channel.starts_here?(&1, Config.runner())) |> Enum.flat_map(&Handler.child_specs/1)
       ],
       strategy: :one_for_one,
@@ -56,6 +58,9 @@ defmodule ImmQueue do
   @doc "Emit a custom event, declared in `events: [custom: [...]]`."
   def event(id, name, measurements \\ %{}, metadata \\ %{}),
     do: id |> Config.fetch!() |> Events.emit(name, measurements, metadata)
+
+  @doc "The servers, and those that went down. See `ImmQueue.Nodes.status/0`."
+  defdelegate nodes, to: ImmQueue.Nodes, as: :status
 
   @doc "Send a message (`payload`, and optionally `message_id`, `headers`, `partition_key`, `delay_until`)."
   def send(id, message) do

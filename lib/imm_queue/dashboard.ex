@@ -9,7 +9,7 @@ if Code.ensure_loaded?(Phoenix.LiveDashboard.PageBuilder) do
     """
     use Phoenix.LiveDashboard.PageBuilder
 
-    alias ImmQueue.{Config, Handler, History, Stats}
+    alias ImmQueue.{Config, Handler, History, Nodes, Stats}
 
     @impl true
     def init(opts) do
@@ -20,7 +20,16 @@ if Code.ensure_loaded?(Phoenix.LiveDashboard.PageBuilder) do
     end
 
     @impl true
-    def menu_link(_session, _capabilities), do: {:ok, "Queues"}
+    def menu_link(_session, _capabilities), do: {:ok, "Queues" <> down_label()}
+
+    defp down_label do
+      case Nodes.down_count() do
+        0 -> ""
+        n -> " (#{n} DOWN)"
+      end
+    catch
+      :exit, _ -> ""
+    end
 
     @impl true
     def mount(_params, %{authorize: {module, function}}, socket) do
@@ -35,10 +44,52 @@ if Code.ensure_loaded?(Phoenix.LiveDashboard.PageBuilder) do
 
     @impl true
     def render(assigns) do
-      %{periods: periods} = data = :erpc.call(assigns.page.node, __MODULE__, :snapshot, [assigns[:period]])
-      assigns = assign(assigns, groups: groups(data), periods: periods, selected: data.period)
+      %{periods: periods} = data = read(assigns.page.node, assigns[:period])
+      assigns = assign(assigns, groups: groups(data), periods: periods, selected: data.period, nodes: data.nodes)
+      assigns = assign(assigns, open: Enum.filter(data.nodes.incidents, &is_nil(&1.up_at)))
 
       ~H"""
+      <div :for={i <- @open} id={"imm-queue-down-#{i.node}"} role="alert" style={alert(i.reason)}>
+        <div style="font-size: 1.4rem; font-weight: 700"><%= headline(i) %></div>
+        <div>Since <%= time(i.down_at) %> (<%= ago(i.down_at) %>). Last known work: <%= work(i.work) %>.</div>
+        <div :if={Nodes.total(i.work).waiting > 0}>Waiting in-memory jobs on it are lost.</div>
+        <div :for={id <- unserved(i, @nodes.nodes)} style="font-weight: 700">No server is running "<%= id %>".</div>
+      </div>
+      <div id="imm-queue-nodes" class="mb-4">
+        <h5 class="card-title">nodes</h5>
+        <table class="table table-hover">
+          <thead>
+            <tr><th :for={c <- ~w(node status role since runs waiting running)}><%= c %></th></tr>
+          </thead>
+          <tbody>
+            <tr :for={i <- @open} style="background: #f8d7da; color: #58151c">
+              <td><%= i.node %></td>
+              <td><strong><%= status(i.reason) %></strong></td>
+              <td>-</td>
+              <td><%= time(i.down_at) %></td>
+              <td><%= Enum.join(Map.keys(i.work), ", ") %></td>
+              <td><%= Nodes.total(i.work).waiting %> (last known)</td>
+              <td><%= Nodes.total(i.work).running %> (last known)</td>
+            </tr>
+            <tr :for={n <- @nodes.nodes}>
+              <td><%= n.node %></td>
+              <td><strong style="color: #198754">UP</strong></td>
+              <td><%= if n.runner?, do: "runner", else: "server" %></td>
+              <td><%= time(n.started_at) %></td>
+              <td><%= Enum.join(n.ids, ", ") %></td>
+              <td><%= n.work.waiting %></td>
+              <td><%= n.work.running %></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <details :if={@nodes.incidents != []} id="imm-queue-incidents" class="mb-4" open>
+        <summary><strong>incidents</strong></summary>
+        <div :for={i <- @nodes.incidents}>
+          <%= time(i.down_at) %> <strong><%= i.node %></strong> <%= status(i.reason) %>,
+          <%= if i.up_at, do: "back #{time(i.up_at)}", else: "still down" %>. <%= work(i.work) %>
+        </div>
+      </details>
       <form id="imm-queue-period" phx-change="select_period" class="mb-3">
         <label>
           Period
@@ -71,9 +122,42 @@ if Code.ensure_loaded?(Phoenix.LiveDashboard.PageBuilder) do
       """
     end
 
+    # The server being viewed can be the one that went down
+    defp read(node, period) do
+      :erpc.call(node, __MODULE__, :snapshot, [period])
+    catch
+      _, _ when node != node() -> snapshot(period)
+    end
+
+    defp alert(reason) do
+      color = if reason == :stopped, do: "#b35900", else: "#c1121f"
+      "background: #{color}; color: white; padding: 1rem 1.25rem; border-radius: 6px; margin-bottom: 1rem"
+    end
+
+    defp headline(%{reason: :stopped, node: node}), do: "NODE STOPPED: #{node}"
+    defp headline(%{node: node}), do: "NODE DOWN: #{node}"
+    defp status(:stopped), do: "STOPPED"
+    defp status(:lost), do: "DOWN"
+    defp unserved(%{work: work}, nodes), do: Map.keys(work) -- Enum.flat_map(nodes, & &1.ids)
+
+    defp work(work) do
+      lines = for {id, n} <- work, do: "#{id} #{n[:waiting] || 0} waiting, #{n[:running] || 0} running"
+      if lines == [], do: "none", else: Enum.join(lines, "; ")
+    end
+
+    defp time(ms), do: ms |> DateTime.from_unix!(:millisecond) |> Calendar.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    defp ago(ms) do
+      case div(System.system_time(:millisecond) - ms, 1000) do
+        s when s < 60 -> "#{s}s ago"
+        s when s < 3_600 -> "#{div(s, 60)}m ago"
+        s -> "#{div(s, 3_600)}h ago"
+      end
+    end
+
     @doc "One `{type, columns, rows}` per type in the config, silent channels included."
     def groups(%{channels: channels, period: period} = data) do
-      counted = for column <- ~w(published processed failed), do: "#{column} (last #{History.label(period)})"
+      counted = for column <- ~w(published processed failed lost recovered), do: "#{column} (last #{History.label(period)})"
 
       for type <- [:queue, :pub_sub, :logstream], of_type = Enum.filter(channels, &(&1.type == type)), of_type != [] do
         {type, ~w(id handler runs_on) ++ counted ++ ["p95_ms"] ++ columns(type) ++ [""], Enum.map(of_type, &row(&1, data))}
@@ -90,6 +174,7 @@ if Code.ensure_loaded?(Phoenix.LiveDashboard.PageBuilder) do
       %{
         channels: channels,
         periods: periods,
+        nodes: Nodes.status(),
         period: period,
         totals: Stats.totals(period),
         backlog: Stats.backlog(),
@@ -109,6 +194,8 @@ if Code.ensure_loaded?(Phoenix.LiveDashboard.PageBuilder) do
         sum(data.totals, id, :published),
         sum(data.totals, id, :processed),
         sum(data.totals, id, :failed),
+        sum(data.totals, id, :lost),
+        sum(data.totals, id, :recovered),
         Stats.p95(data.totals, id) || "-"
       ]
 

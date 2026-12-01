@@ -77,7 +77,7 @@ workers: [[module: MyApp.Audit, id: "audit", filter_pattern: ~s(attributes.regio
 | `max_concurrency` | Integer, or `nil` for no limit | `1` |
 | `ttl_seconds` | Integer | None |
 
-`phoenix_pubsub` is always `:at_most_once`, with no `ttl_seconds` or `resilience`.
+`phoenix_pubsub` defaults to `:at_most_once`, with no `ttl_seconds` or `resilience`. `:at_least_once` needs `run_on: :cluster` or `:dedicated_phoenix`: jobs running on a server that goes down run again on another. Waiting jobs are not covered.
 
 ## resilience
 
@@ -131,6 +131,17 @@ Top level for every entry, or in an entry for that one. See [telemetry](telemetr
 |---|---|---|
 | `custom` | Event names the app emits | `[]` |
 | `handlers` | Modules with `handle_event/3` | `[]` |
+
+## nodes
+
+```elixir
+config :imm_queue, nodes: [recover_after_ms: 10_000]
+```
+
+| Option | Use | Default |
+|---|---|---|
+| `recover_after_ms` | Wait before a job runs again after a lost connection. The server may come back with it done | `5_000` |
+| `remember_ms` | How long finished deliveries are remembered, so they never run twice | `3_600_000` |
 
 ## Other settings
 

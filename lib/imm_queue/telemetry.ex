@@ -14,6 +14,9 @@ defmodule ImmQueue.Telemetry do
   | `[:imm_queue, :message, :retry]` | `attempt`, `delay_ms` | |
   | `[:imm_queue, :message, :dead_letter]` | `count` | |
   | `[:imm_queue, :backlog]` | the handler's numbers | |
+  | `[:imm_queue, :message, :lost \| :recovered]` | `count` | `affected_node` |
+  | `[:imm_queue, :node, :down \| :up]` | `waiting`, `running` | `affected_node`, `incident_id`, `reason`. `id` is nil |
+  | `[:imm_queue, :entry, :node_down \| :node_up]` | `waiting`, `running` | `affected_node`, `incident_id`, `reason` |
   | `[:imm_queue, :custom, name]` | the app's | the app's |
 
   One `:message, :start` is one attempt. `final` is true when no further attempt follows.
@@ -28,6 +31,12 @@ defmodule ImmQueue.Telemetry do
     [:imm_queue, :message, :exception],
     [:imm_queue, :message, :retry],
     [:imm_queue, :message, :dead_letter],
+    [:imm_queue, :message, :lost],
+    [:imm_queue, :message, :recovered],
+    [:imm_queue, :node, :down],
+    [:imm_queue, :node, :up],
+    [:imm_queue, :entry, :node_down],
+    [:imm_queue, :entry, :node_up],
     [:imm_queue, :backlog]
   ]
 
@@ -93,6 +102,26 @@ defmodule ImmQueue.Telemetry do
     do: emit([:message, :retry], %{attempt: attempt, delay_ms: ms}, metadata)
 
   def dead_letter(metadata), do: emit([:message, :dead_letter], %{count: 1}, metadata)
+
+  @doc "A server went down while it ran a message. `:recovered` runs again, `:lost` does not."
+  def interrupted(metadata, outcome, node) do
+    message_exception(metadata, 0, :exit, :node_down, outcome == :lost)
+    emit([:message, outcome], %{count: 1}, Map.put(metadata, :affected_node, node))
+  end
+
+  def node(change, incident) do
+    metadata = %{id: nil, type: nil, handler: nil, worker: nil, node: node()}
+    emit([:node, change], ImmQueue.Nodes.total(incident.work), Map.merge(metadata, incident(incident)))
+  end
+
+  def entry_node(channel, change, incident) do
+    numbers = Map.merge(%{waiting: 0, running: 0}, incident.work[channel.id])
+    name = %{down: :node_down, up: :node_up}[change]
+    emit([:entry, name], numbers, channel |> metadata() |> Map.merge(incident(incident)))
+  end
+
+  defp incident(incident), do: %{affected_node: incident.node, incident_id: incident.id, reason: incident.reason}
+
   def backlog(channel, numbers), do: emit([:backlog], numbers, metadata(channel))
 
   # Exceptions can carry the payload (FunctionClauseError and friends), so only the kind of error is kept

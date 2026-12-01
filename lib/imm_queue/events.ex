@@ -9,6 +9,8 @@ defmodule ImmQueue.Events do
     :telemetry.detach(__MODULE__)
     shared = Config.events()
     handlers = Map.new(channels, &{&1.id, Enum.uniq(shared[:handlers] ++ &1.events[:handlers])})
+    # Node events have no id
+    handlers = Map.put(handlers, nil, shared[:handlers])
     custom = Enum.flat_map([shared | Enum.map(channels, & &1.events)], & &1[:custom])
     names = Telemetry.events() ++ Enum.map(Enum.uniq(custom), &Telemetry.custom/1)
 

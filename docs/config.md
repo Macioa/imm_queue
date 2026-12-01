@@ -148,4 +148,4 @@ config :imm_queue, nodes: [recover_after_ms: 10_000]
 | Setting | Use | Default |
 |---|---|---|
 | `snapshot_path` | Last config, for [change checks](migrating.md) | `.imm_queue/<node>.snapshot` |
-| `oban`, `sqs`, `rabbitmq`, `google_pubsub`, `kafka`, `phoenix_pubsub` | [Connections](handlers.md) | |
+| `oban`, `ra`, `sqs`, `rabbitmq`, `google_pubsub`, `kafka`, `phoenix_pubsub` | [Connections](handlers.md) | |

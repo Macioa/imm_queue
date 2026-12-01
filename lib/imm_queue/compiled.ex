@@ -5,6 +5,7 @@ defmodule ImmQueue.Compiled do
   @default_handlers %{queue: :phoenix_pubsub, pub_sub: :phoenix_pubsub, logstream: :kafka}
   @dependencies %{
     oban: Oban,
+    ra: :ra,
     sqs: BroadwaySQS.Producer,
     rabbitmq: BroadwayRabbitMQ.Producer,
     google_pubsub: BroadwayCloudPubSub.Producer,

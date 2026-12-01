@@ -14,7 +14,7 @@ defmodule ImmQueue.TestWorker do
 
   def run(module, %{payload: payload} = message) do
     collector = :global.whereis_name(:imm_collector)
-    note = fn event -> send(collector, {event, module, message, node(), System.monotonic_time(:millisecond)}) end
+    note = fn event -> send(collector, {event, module, message, node(), System.system_time(:millisecond)}) end
     note.(:start)
     Process.sleep(payload["sleep"] || 0)
     result = behave(payload["do"], message, collector)

@@ -113,6 +113,7 @@ if Code.ensure_loaded?(Phoenix.LiveDashboard.PageBuilder) do
                   <strong><%= row.id %></strong>
                   <span class="iq-pill"><%= row.handler %></span><span class="iq-pill"><%= row.runs_on %></span>
                   <span :if={row.id in @unserved} class="iq-pill iq-down">no server</span>
+                  <span :if={row.no_majority?} class="iq-pill iq-down">no majority</span>
                   <details :if={row.details != []}>
                     <summary class="iq-sub">details</summary>
                     <div :for={line <- row.details} class="iq-sub"><%= line %></div>
@@ -255,7 +256,7 @@ if Code.ensure_loaded?(Phoenix.LiveDashboard.PageBuilder) do
     defp row(%{id: id} = channel, data) do
       counted = for metric <- [:published, :processed, :failed, :lost, :recovered], do: {to_string(metric), sum(data.totals, id, metric)}
       values = extra(channel, data) ++ counted ++ [{"p95 ms", Stats.p95(data.totals, id) || "-"}]
-      %{id: id, handler: channel.handler, runs_on: channel.run_on || "broker", values: values, details: data.details[id]}
+      %{id: id, handler: channel.handler, runs_on: channel.run_on || "broker", values: values, details: data.details[id], no_majority?: channel.handler == :ra and data.backlog[id] == :not_available}
     end
 
     defp extra(%{type: :queue, id: id}, data) do

@@ -76,6 +76,8 @@ defmodule ImmQueue.Changes do
   defp ordering(%{handler: :kafka} = old, _new),
     do: [warn(old, :ordering, "messages already written keep their partition")]
 
+  defp ordering(%{handler: :ra} = old, _new), do: [warn(old, :ordering, "waiting jobs keep their old order")]
+
   defp ordering(_old, _new), do: []
 
   defp partitions(%{delivery: %{ordering: :global_fifo}}), do: 1

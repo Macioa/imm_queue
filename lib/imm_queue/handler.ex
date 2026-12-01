@@ -10,6 +10,7 @@ defmodule ImmQueue.Handler do
   @modules %{
     phoenix_pubsub: ImmQueue.Handlers.PhoenixPubSub,
     oban: ImmQueue.Handlers.Oban,
+    ra: ImmQueue.Handlers.Ra,
     sqs: ImmQueue.Handlers.SQS,
     rabbitmq: ImmQueue.Handlers.RabbitMQ,
     google_pubsub: ImmQueue.Handlers.GooglePubSub,

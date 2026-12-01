@@ -13,6 +13,7 @@ config :imm_queue,
     [id: "emails", type: :queue, workers: [MyApp.SendEmail]], # on-server queue
     [id: "images", type: :queue, workers: [MyApp.ResizeImage], run_on: :dedicated_phoenix, options: [query: {"runner", "runner.internal"}]], # external dedicated server queue
     [id: "reports", type: :queue, workers: [MyApp.BuildReport], handler: :oban], # database queue (Oban)
+    [id: "videos", type: :queue, workers: [MyApp.Encode], handler: :ra], # replicated across your servers (Raft)
     [id: "payments", type: :queue, workers: [MyApp.ChargeCard], handler: :sqs, resilience: [max_retries: 5]], # external SQS queue
     [id: "user_created", type: :pub_sub, workers: [MyApp.Welcome, MyApp.Audit]], # on-server pub-sub
     [id: "order_placed", type: :pub_sub, workers: [MyApp.Invoice, MyApp.Ship], handler: :rabbitmq], # external RabbitMQ pub-sub

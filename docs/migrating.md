@@ -13,6 +13,7 @@
 | Any server | Add `run_on: :cluster` |
 | Dedicated server | Add `run_on: :dedicated_phoenix` and `options: [query: ...]` |
 | Durable, in your database | `handler: :oban` |
+| Replicated, on your own servers | `handler: :ra` and `config :imm_queue, ra: [nodes: [...]]` |
 | External | `handler: :sqs`, `:rabbitmq` or `:google_pubsub` |
 
 A `queue` or `pub_sub` can't become a Kafka `logstream`. `type` is fixed.

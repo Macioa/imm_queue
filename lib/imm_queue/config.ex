@@ -3,13 +3,13 @@ defmodule ImmQueue.Config do
 
   alias ImmQueue.{Channel, Compiled, Filter, Handler}
 
-  @handlers [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub, :kafka]
+  @handlers [:phoenix_pubsub, :oban, :ra, :sqs, :rabbitmq, :google_pubsub, :kafka]
   @allowed_handlers %{
     queue: @handlers -- [:kafka],
-    pub_sub: [:phoenix_pubsub, :rabbitmq, :google_pubsub],
+    pub_sub: [:phoenix_pubsub, :ra, :rabbitmq, :google_pubsub],
     logstream: [:kafka]
   }
-  @default_run_on %{phoenix_pubsub: :server, oban: :cluster}
+  @default_run_on %{phoenix_pubsub: :server, oban: :cluster, ra: :cluster}
   @backoff_ms 1_000
   @google_backoff_ms 10_000
   @backoff_max_ms 600_000
@@ -69,6 +69,21 @@ defmodule ImmQueue.Config do
                  )
 
   @dashboard_schema NimbleOptions.new!(max_period: [type: {:in, ImmQueue.History.periods()}, default: :hour])
+
+  @ra_schema NimbleOptions.new!(
+               nodes: [type: {:list, :atom}, required: true],
+               data_dir: [type: :string],
+               system: [type: :keyword_list, default: []]
+             )
+
+  defp ra!(%{handler: :ra} = channel) do
+    case channel |> options() |> NimbleOptions.validate(@ra_schema) do
+      {:ok, opts} -> if opts[:nodes] == [], do: refuse!(channel.id, :nodes, "ra needs at least one node")
+      {:error, %{key: key} = error} -> refuse!(channel.id, key, Exception.message(error))
+    end
+  end
+
+  defp ra!(_channel), do: :ok
 
   @doc "`config :imm_queue, events: [custom: [...], handlers: [...]]`, for every entry."
   def events do
@@ -137,6 +152,7 @@ defmodule ImmQueue.Config do
     dashboard()
     nodes()
     Enum.each(channels, &compiled!/1)
+    Enum.each(channels, &ra!/1)
     event_handlers!(:events, events())
     Enum.each(channels, &event_handlers!(&1.id, &1.events))
     :persistent_term.put(__MODULE__, Map.new(channels, &{&1.id, &1}))
@@ -223,12 +239,12 @@ defmodule ImmQueue.Config do
     refuse.(handler not in @allowed_handlers[type], :handler, "#{handler} can't run a #{type}")
 
     refuse.(
-      opts[:run_on] && handler not in [:phoenix_pubsub, :oban],
+      opts[:run_on] && handler not in [:phoenix_pubsub, :oban, :ra],
       :run_on,
       "is not allowed on #{handler}"
     )
 
-    refuse.(handler == :oban && opts[:run_on] not in [nil, :cluster], :run_on, "must be :cluster on oban")
+    refuse.(handler in [:oban, :ra] && opts[:run_on] not in [nil, :cluster], :run_on, "must be :cluster on #{handler}")
 
     if opts[:run_on] == :dedicated_phoenix do
       case NimbleOptions.validate(opts[:options], @dedicated_schema) do

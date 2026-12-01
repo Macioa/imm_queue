@@ -26,6 +26,7 @@ defmodule ImmQueue.MixProject do
       {:phoenix_live_dashboard, "~> 0.8", optional: true},
       {:dns_cluster, "~> 0.2", optional: true},
       {:oban, "~> 2.19", optional: true},
+      {:ra, "~> 3.3", optional: true},
       {:broadway, "~> 1.2", optional: true},
       {:broadway_sqs, "~> 1.0", optional: true},
       {:broadway_rabbitmq, "~> 0.8", optional: true},

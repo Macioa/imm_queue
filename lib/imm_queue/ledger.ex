@@ -1,6 +1,6 @@
 defmodule ImmQueue.Ledger do
   @moduledoc """
-  Runs each delivery once. A delivery is `{consumer, delivery_id}`, the same on every copy of a message.
+  Runs each delivery once. Asking again gives the first run's result. A delivery is `{consumer, delivery_id}`, the same on every copy of a message.
   One server, picked from the key, grants each claim. Every server keeps a copy, so any of them can take over.
   """
   use GenServer
@@ -17,16 +17,16 @@ defmodule ImmQueue.Ledger do
     case claim(key) do
       :granted ->
         result = fun.()
-        settle(key)
+        settle(key, result)
         result
 
-      :settled ->
-        :done
+      {:settled, result} ->
+        result
     end
   end
 
   @doc "Has any server this one knows of settled it?"
-  def settled?(key), do: match?([{_, :settled, _}], :ets.lookup(__MODULE__, key))
+  def settled?(key), do: match?([{_, {:settled, _}, _}], :ets.lookup(__MODULE__, key))
 
   defp claim(key, dead \\ nil) do
     case call(key, {:claim, key, self(), dead}) do
@@ -43,9 +43,9 @@ defmodule ImmQueue.Ledger do
   end
 
   # Also sent from here: the granting server can go down before it shares
-  defp settle(key) do
-    :ok = call(key, {:settle, key})
-    for pid <- members(), do: send(pid, {:merge, [{key, :settled, now()}]})
+  defp settle(key, result) do
+    :ok = call(key, {:settle, key, result})
+    for pid <- members(), do: send(pid, {:merge, [{key, {:settled, result}, now()}]})
   end
 
   # The granting server can go down meanwhile. The next one has a copy.
@@ -79,13 +79,13 @@ defmodule ImmQueue.Ledger do
   @impl true
   def handle_call({:claim, key, pid, dead}, _from, state) do
     case :ets.lookup(__MODULE__, key) do
-      [{_, :settled, _}] -> {:reply, :settled, state}
+      [{_, {:settled, _} = settled, _}] -> {:reply, settled, state}
       [{_, {:running, other}, _}] when other not in [pid, dead] -> {:reply, {:running, other}, state}
       _ -> {:reply, replicate(key, {:running, pid}, :granted), state}
     end
   end
 
-  def handle_call({:settle, key}, _from, state), do: {:reply, replicate(key, :settled, :ok), state}
+  def handle_call({:settle, key, result}, _from, state), do: {:reply, replicate(key, {:settled, result}, :ok), state}
 
   @impl true
   def handle_info({:merge, entries}, state) do
@@ -101,7 +101,7 @@ defmodule ImmQueue.Ledger do
 
   def handle_info(:sweep, remember_ms) do
     old = now() - remember_ms
-    :ets.select_delete(__MODULE__, [{{:_, :settled, :"$1"}, [{:<, :"$1", old}], [true]}])
+    :ets.select_delete(__MODULE__, [{{:_, {:settled, :_}, :"$1"}, [{:<, :"$1", old}], [true]}])
     for {key, {:running, pid}, at} <- :ets.tab2list(__MODULE__), at < old, gone?(pid), do: :ets.delete(__MODULE__, key)
     {:noreply, remember_ms}
   end
@@ -126,8 +126,8 @@ defmodule ImmQueue.Ledger do
   # Settled wins, then the newest claim
   defp merge({key, status, at} = entry) do
     case :ets.lookup(__MODULE__, key) do
-      [{_, :settled, _}] -> :ok
-      [{_, _, newer}] when newer >= at and status != :settled -> :ok
+      [{_, {:settled, _}, _}] -> :ok
+      [{_, {:running, _}, newer}] when newer >= at and elem(status, 0) == :running -> :ok
       _ -> :ets.insert(__MODULE__, entry)
     end
   end

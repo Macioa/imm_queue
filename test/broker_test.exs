@@ -123,7 +123,7 @@ defmodule ImmQueue.BrokerTest do
         config = [entry(unquote(handler))]
         start!(config)
         at = DateTime.add(DateTime.utc_now(), 3)
-        sent = System.monotonic_time(:millisecond)
+        sent = System.system_time(:millisecond)
         send_message("emails", %{n: 1}, delay_until: at, headers: %{"x" => "y"})
         assert [{:start, _, message, _, time}] = starts(runs(6000))
         assert time - sent >= 2900

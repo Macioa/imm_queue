@@ -243,7 +243,7 @@ defmodule ImmQueue.NodeFailureTest do
       me = self()
       Node.spawn(a, ImmQueue.LedgerProbe, :once, [me, :k1, 800])
       assert_receive {:ran, :k1, ^a}, 2000
-      assert Ledger.once(:k1, fn -> flunk("ran twice") end) == :done
+      assert Ledger.once(:k1, fn -> flunk("ran twice") end) == :ok
 
       second = Node.spawn(a, ImmQueue.LedgerProbe, :once, [me, :k2, 60_000])
       assert_receive {:ran, :k2, ^a}, 2000
@@ -258,7 +258,7 @@ defmodule ImmQueue.NodeFailureTest do
       wait(fn -> Enum.all?(1..40, &:erpc.call(b, Ledger, :settled?, [{"emails", &1}])) end)
       halt(a)
       wait(fn -> a not in Node.list() end)
-      for n <- 1..40, do: assert(Ledger.once({"emails", n}, fn -> flunk("ran twice") end) == :done)
+      for n <- 1..40, do: assert(Ledger.once({"emails", n}, fn -> flunk("ran twice") end) == :ok)
     end
 
     test "held claim, its node goes down: the next claim runs", %{a: a} do

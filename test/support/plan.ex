@@ -17,6 +17,7 @@ defmodule ImmQueue.Plan do
       q3: [@emails ++ [run_on: :cluster, delivery: @five]],
       q4: [@emails ++ [handler: :oban, delivery: @five]],
       q5: durable(:oban),
+      q5r: durable(:ra),
       q6: durable(:sqs),
       q7: durable(:rabbitmq),
       q8: [

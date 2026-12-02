@@ -15,6 +15,9 @@ defmodule ImmQueue.Peers do
   end
 
   def boot(node, entries, extra \\ []) do
+    # The same node settings as here, unless given
+    extra = Keyword.put_new(extra, :nodes, Application.get_env(:imm_queue, :nodes, []))
+
     :erpc.call(node, fn ->
       for app <- [:telemetry, :phoenix_pubsub, :imm_queue], do: {:ok, _} = Application.ensure_all_started(app)
       if extra[:oban], do: ImmQueue.Brokers.start_repo()
@@ -26,7 +29,10 @@ defmodule ImmQueue.Peers do
       :ok
     end)
 
-    :global.sync()
+    # Bounded: it can wait a long time while connections come and go
+    Task.await(Task.async(fn -> :global.sync() end), 5_000)
     Process.sleep(500)
+  catch
+    :exit, _ -> :ok
   end
 end

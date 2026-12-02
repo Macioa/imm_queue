@@ -71,6 +71,9 @@ if ImmQueue.Compiled.handler?(:ra) do
       }
     end
 
+    @doc "Servers that run its jobs."
+    def consumer_nodes(state), do: state.consumers |> Map.keys() |> Enum.map(&node/1) |> Enum.uniq()
+
     @doc "Members that have had a copy."
     def members(state), do: state.members
 
@@ -99,6 +102,8 @@ if ImmQueue.Compiled.handler?(:ra) do
     end
 
     defp command({:member, node}, state, _now), do: {%{state | members: Enum.uniq([node | state.members])}, :ok, []}
+    # It left with an empty disk, and joins as new
+    defp command({:forget, node}, state, _now), do: {%{state | members: List.delete(state.members, node)}, :ok, []}
 
     defp command({:settle, seq, run, outcome}, state, now) do
       case state.jobs do
@@ -129,7 +134,10 @@ if ImmQueue.Compiled.handler?(:ra) do
 
     defp command({:timeout, :due}, state, now) do
       {expired, suspects} = Map.split_with(state.suspects, fn {_, at} -> at <= now end)
-      {state, effects} = expired |> Map.keys() |> lose(%{state | suspects: Map.merge(suspects, Map.new(expired, fn {pid, _} -> {pid, :infinity} end))})
+
+      {state, effects} =
+        expired |> Map.keys() |> lose(%{state | suspects: Map.merge(suspects, Map.new(expired, fn {pid, _} -> {pid, :infinity} end))})
+
       {due(state, now), :ok, effects}
     end
 
@@ -217,8 +225,9 @@ if ImmQueue.Compiled.handler?(:ra) do
       with true <- is_nil(state.settings.max) or map_size(state.running) < state.settings.max,
            [_ | _] = idle <- for({pid, n} <- state.consumers, not is_map_key(state.suspects, pid), do: {n, pid}),
            {{:value, lane}, ready} <- :queue.out(state.ready) do
-        {_, pid} = Enum.min(idle)
         {{:value, seq}, rest} = :queue.out(state.lanes[lane])
+        # The least busy, ties spread by job. The same on every member.
+        {_, pid} = Enum.min_by(idle, fn {n, pid} -> {n, :erlang.phash2({pid, seq})} end)
 
         state = %{
           state

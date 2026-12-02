@@ -13,12 +13,33 @@ defmodule ImmQueue.Harness do
 
   def boot!(entries, extra \\ []) do
     {:ok, pid} = boot(entries, extra)
+    ready(entries)
     pid
   end
 
   def fresh!(entries, extra \\ []) do
     File.rm(snapshot())
+    stop()
+    forget_copies()
     boot!(entries, extra)
+  end
+
+  @doc "Until every replicated entry has a group with a majority."
+  def ready(entries, tries \\ 300) do
+    replicated = for e <- entries, ImmQueue.Compiled.handler(e) == :ra, do: e[:id]
+
+    cond do
+      Enum.all?(replicated, &is_map(ImmQueue.Handler.stats(ImmQueue.Config.fetch!(&1)))) -> :ok
+      tries == 0 -> raise "no majority for #{inspect(replicated)}"
+      true -> Process.sleep(100) && ready(entries, tries - 1)
+    end
+  end
+
+  # This node keeps its name between tests, and would find its old copies
+  defp forget_copies do
+    for {server, _uid} <- :ra_directory.list_registered(:imm_queue_ra), do: :ra.force_delete_server(:imm_queue_ra, {server, node()})
+  catch
+    _, _ -> :ok
   end
 
   def stop do
@@ -56,9 +77,9 @@ defmodule ImmQueue.Harness do
   def payloads(runs), do: Enum.map(runs, &elem(&1, 2).payload["n"])
   def by(runs, module), do: Enum.filter(runs, &(elem(&1, 1) == module))
 
+  # In the order they arrived: clocks on different nodes tick too coarsely to compare
   def max_parallel(runs) do
     runs
-    |> Enum.sort_by(fn {event, _, _, _, time} -> {time, event == :start} end)
     |> Enum.scan(0, fn run, n -> if elem(run, 0) == :start, do: n + 1, else: n - 1 end)
     |> Enum.max(fn -> 0 end)
   end

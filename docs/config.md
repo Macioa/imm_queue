@@ -72,12 +72,13 @@ workers: [[module: MyApp.Audit, id: "audit", filter_pattern: ~s(attributes.regio
 
 | Option | Values | Default |
 |---|---|---|
+| `durability` | `:replicated`, `:memory`. `run_on: :cluster` only | `:replicated` |
 | `ordering` | `:unordered`, `:partitioned_fifo`, `:global_fifo` | `:unordered` |
 | `guarantee` | `:at_least_once`, `:at_most_once`, `:exactly_once` (Google) | `:at_least_once` |
 | `max_concurrency` | Integer, or `nil` for no limit | `1` |
 | `ttl_seconds` | Integer | None |
 
-`phoenix_pubsub` defaults to `:at_most_once`, with no `ttl_seconds` or `resilience`. `:at_least_once` needs `run_on: :cluster` or `:dedicated_phoenix`: jobs running on a server that goes down run again on another. Waiting jobs are not covered.
+`phoenix_pubsub` in memory defaults to `:at_most_once`, with no `ttl_seconds` or `resilience`. Replicated (`run_on: :cluster`) defaults to `:at_least_once` and allows both. `:at_least_once` needs `run_on: :cluster` or `:dedicated_phoenix`: jobs running on a server that goes down run again on another. Waiting jobs are not covered.
 
 ## resilience
 
@@ -141,6 +142,10 @@ config :imm_queue, nodes: [recover_after_ms: 10_000]
 | Option | Use | Default |
 |---|---|---|
 | `recover_after_ms` | Wait before a job runs again after a lost connection. The server may come back with it done | `5_000` |
+| `replicas` | Copies of a replicated queue | `3` |
+| `form_after_ms` | First start: wait this long for `replicas` servers, then form with fewer | `5_000` |
+| `replace_after_ms` | A member down this long is replaced | `30_000` |
+| `replica_dir` | Where copies are saved, one folder per node | `.imm_queue/replicas` |
 | `remember_ms` | How long finished deliveries are remembered, so they never run twice | `3_600_000` |
 
 ## Other settings
@@ -148,4 +153,4 @@ config :imm_queue, nodes: [recover_after_ms: 10_000]
 | Setting | Use | Default |
 |---|---|---|
 | `snapshot_path` | Last config, for [change checks](migrating.md) | `.imm_queue/<node>.snapshot` |
-| `oban`, `ra`, `sqs`, `rabbitmq`, `google_pubsub`, `kafka`, `phoenix_pubsub` | [Connections](handlers.md) | |
+| `oban`, `sqs`, `rabbitmq`, `google_pubsub`, `kafka`, `phoenix_pubsub` | [Connections](handlers.md) | |

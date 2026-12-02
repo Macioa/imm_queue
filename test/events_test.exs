@@ -149,6 +149,8 @@ defmodule ImmQueue.EventsTest do
     dedicated = Keyword.merge(q1, run_on: :dedicated_phoenix, options: [query: {name, "localhost"}])
     steps = [q1] ++ ImmQueue.Plan.get(:q2) ++ ImmQueue.Plan.get(:q3) ++ [dedicated, q1]
 
+    fresh!([q1 ++ events], shared())
+
     for step <- steps do
       boot!([step ++ events], shared())
       Process.sleep(500)

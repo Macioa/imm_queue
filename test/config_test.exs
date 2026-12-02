@@ -10,7 +10,7 @@ defmodule ImmQueue.ConfigTest do
   test "minimum configs fill in every default" do
     [q, p, l] = Config.validate!([@base, @topic, @log])
     assert {q.handler, q.run_on, q.options} == {:phoenix_pubsub, :server, []}
-    assert q.delivery == %{ordering: :unordered, guarantee: :at_most_once, max_concurrency: 1, ttl_seconds: nil}
+    assert q.delivery == %{ordering: :unordered, durability: :memory, guarantee: :at_most_once, max_concurrency: 1, ttl_seconds: nil}
     assert q.resilience == %{max_retries: 0, backoff: nil, backoff_ms: 1000, backoff_max_ms: 600_000, dead_letter_id: nil}
     assert {p.handler, p.run_on, p.workers} == {:phoenix_pubsub, :server, []}
     assert {l.handler, l.run_on, l.delivery.guarantee} == {:kafka, nil, :at_least_once}
@@ -91,6 +91,12 @@ defmodule ImmQueue.ConfigTest do
     {:run_on, q.(handler: :oban, run_on: :dedicated_phoenix)},
     {:guarantee, q.(delivery: [guarantee: :at_least_once])},
     {:ttl_seconds, q.(delivery: [ttl_seconds: 10])},
+    {:durability, q.(delivery: [durability: :replicated])},
+    {:durability, q.(run_on: :dedicated_phoenix, options: [query: {"a", "b"}], delivery: [durability: :replicated])},
+    {:durability, q.(handler: :oban, delivery: [durability: :memory])},
+    {:ttl_seconds, q.(run_on: :cluster, delivery: [durability: :memory, ttl_seconds: 10])},
+    {:resilience, q.(run_on: :cluster, delivery: [durability: :memory], resilience: [max_retries: 1])},
+    {:handler, q.(handler: :ra)},
     {:resilience, q.(resilience: [max_retries: 1])},
     {:max_concurrency, q.(delivery: [ordering: :global_fifo, max_concurrency: 2])},
     {:ordering, q.(handler: :google_pubsub, delivery: [ordering: :global_fifo])},

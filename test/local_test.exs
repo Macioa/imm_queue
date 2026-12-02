@@ -8,10 +8,11 @@ defmodule ImmQueue.LocalTest do
     on_exit(&stop/0)
   end
 
+  # The peer first: it is first by name, and starts a replicated group
   defp with_peer(config) do
-    fresh!(config)
     {_peer, node} = Peers.start()
     Peers.boot(node, config)
+    fresh!(config)
     node
   end
 
@@ -115,7 +116,8 @@ defmodule ImmQueue.LocalTest do
     events = ImmQueue.Telemetry.events()
     :telemetry.attach_many("t", events, fn e, m, meta, _ -> send(test, {:event, tl(e), m, meta}) end, nil)
     on_exit(fn -> :telemetry.detach("t") end)
-    node = with_peer(get(:q2))
+    # In memory: every server reports its own backlog
+    node = with_peer(get(:q2m))
     for n <- 1..10, do: send_message("emails", %{n: n, secret: "hide"})
     for n <- 1..10, do: :erpc.call(node, ImmQueue.Harness, :send_message, ["emails", %{n: n}])
     send_message("emails", %{do: "fail"})

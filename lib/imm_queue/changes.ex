@@ -43,6 +43,9 @@ defmodule ImmQueue.Changes do
   defp channel(%{type: a} = old, %{type: b}) when a != b,
     do: [block(old, :type, "#{a} to #{b}. Recreate the channel under a new id")]
 
+  defp channel(%{handler: a} = old, %{handler: b}) when a != b and :ra in [a, b] and :phoenix_pubsub in [a, b],
+    do: [warn(old, :durability, "#{Map.get(old.delivery, :durability, :memory)} to #{if b == :ra, do: :replicated, else: :memory}. Waiting messages are not moved")]
+
   defp channel(%{handler: a} = old, %{handler: b}) when a != b,
     do: [warn(old, :handler, "#{a} to #{b}. Messages still waiting on #{a} are not moved")]
 

@@ -56,8 +56,17 @@ defmodule ImmQueue.ChangesTest do
     check(:warn, :ttl_seconds, on(:sqs, delivery: [ttl_seconds: 100]), on(:sqs, delivery: [ttl_seconds: 70]))
   end
 
+  test "durability: warned, also from a snapshot older than the setting" do
+    assert [{:warn, w}] = compare(@q, @q ++ [run_on: :cluster])
+    assert w =~ ":durability: memory to replicated"
+    [old] = ImmQueue.Config.validate!([@q])
+    old = %{old | delivery: Map.delete(old.delivery, :durability)}
+    [new] = ImmQueue.Config.validate!([@q ++ [run_on: :cluster]])
+    assert [{:warn, _}] = ImmQueue.Changes.compare(%{"c" => old}, %{"c" => new})
+  end
+
   test "applied silently" do
-    assert [] = compare(@q, @q ++ [run_on: :cluster])
+    assert [] = compare(@q, @q ++ [run_on: :cluster, delivery: [durability: :memory]])
 
     for h <- [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub],
         do: assert([] = compare(on(h), on(h, delivery: [max_concurrency: 5])))

@@ -15,10 +15,10 @@
 - After a handler change: `mix deps.get`, recompile, restart. Waiting messages are not moved.
 - Never change `type` of an existing id.
 - Not allowed: pub_sub on oban, sqs or kafka. queue on kafka. logstream on anything but kafka.
-- phoenix_pubsub: no ttl_seconds or resilience. In memory. guarantee :at_least_once needs run_on :cluster or :dedicated_phoenix, and covers running jobs only.
+- phoenix_pubsub in memory: no ttl_seconds or resilience. guarantee :at_least_once needs run_on :cluster or :dedicated_phoenix, and covers running jobs only.
 - Node failure events: [:imm_queue, :node, :down | :up] (top-level handlers, id nil), [:imm_queue, :entry, :node_down | :node_up], [:imm_queue, :message, :lost | :recovered].
 - Delivery is idempotent per send, not per side effect. Use message.message_id for side effects.
-- handler: :ra (queue, pub_sub) needs `config :imm_queue, ra: [nodes: [...]]`, the same on every server, a majority up. Always :cluster.
+- run_on: :cluster copies jobs to 3 servers (Raft, found automatically, majority must be up). delivery: [durability: :memory] keeps it in memory. No other setting.
 - run_on: :server | :cluster | :dedicated_phoenix, phoenix_pubsub only. oban is always :cluster.
 - :dedicated_phoenix requires `options: [query: {node_name, dns_name}]`. Same entry on every server. The runner adds `config :imm_queue, runner: [queues: [id], start: [MyApp.Repo]]`.
 - Move a queue to a runner by config only. Never change application.ex or worker code for it.

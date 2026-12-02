@@ -11,9 +11,9 @@ A utility to simplify configuration and management of queues, pub-sub, and logst
 config :imm_queue,
   queues_and_streams: [
     [id: "emails", type: :queue, workers: [MyApp.SendEmail]], # on-server queue
+    [id: "videos", type: :queue, workers: [MyApp.Encode], run_on: :cluster], # copied to 3 of your servers
     [id: "images", type: :queue, workers: [MyApp.ResizeImage], run_on: :dedicated_phoenix, options: [query: {"runner", "runner.internal"}]], # external dedicated server queue
     [id: "reports", type: :queue, workers: [MyApp.BuildReport], handler: :oban], # database queue (Oban)
-    [id: "videos", type: :queue, workers: [MyApp.Encode], handler: :ra], # replicated across your servers (Raft)
     [id: "payments", type: :queue, workers: [MyApp.ChargeCard], handler: :sqs, resilience: [max_retries: 5]], # external SQS queue
     [id: "user_created", type: :pub_sub, workers: [MyApp.Welcome, MyApp.Audit]], # on-server pub-sub
     [id: "order_placed", type: :pub_sub, workers: [MyApp.Invoice, MyApp.Ship], handler: :rabbitmq], # external RabbitMQ pub-sub
@@ -51,7 +51,7 @@ ImmQueue.send("emails", %{payload: %{to: "a@b.c"}})
 
 Change the entry, run `mix deps.get`, restart. Workers and publishers stay the same.
 
-Any connected server
+Any connected server, jobs copied to 3 of them
 
 ```diff
 - [id: "emails", type: :queue, workers: [MyApp.SendEmail]]

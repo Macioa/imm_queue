@@ -201,6 +201,9 @@ if Code.ensure_loaded?(Phoenix.LiveDashboard.PageBuilder) do
     defp tone(column, _value) when column in ~w(waiting running retrying), do: "busy"
     defp tone(_column, _value), do: ""
 
+    defp label(:ra), do: "replicated"
+    defp label(handler), do: handler
+
     defp title(:queue), do: "Queues"
     defp title(:pub_sub), do: "Pub-subs"
     defp title(:logstream), do: "Logstreams"
@@ -256,7 +259,7 @@ if Code.ensure_loaded?(Phoenix.LiveDashboard.PageBuilder) do
     defp row(%{id: id} = channel, data) do
       counted = for metric <- [:published, :processed, :failed, :lost, :recovered], do: {to_string(metric), sum(data.totals, id, metric)}
       values = extra(channel, data) ++ counted ++ [{"p95 ms", Stats.p95(data.totals, id) || "-"}]
-      %{id: id, handler: channel.handler, runs_on: channel.run_on || "broker", values: values, details: data.details[id], no_majority?: channel.handler == :ra and data.backlog[id] == :not_available}
+      %{id: id, handler: label(channel.handler), runs_on: channel.run_on || "broker", values: values, details: data.details[id], no_majority?: channel.handler == :ra and data.backlog[id] == :not_available}
     end
 
     defp extra(%{type: :queue, id: id}, data) do

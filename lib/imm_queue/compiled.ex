@@ -11,10 +11,23 @@ defmodule ImmQueue.Compiled do
     google_pubsub: BroadwayCloudPubSub.Producer,
     kafka: BroadwayKafka.Producer
   }
-  @used @entries |> Enum.map(&(&1[:handler] || @default_handlers[&1[:type]])) |> Enum.uniq()
   @brokers [:sqs, :rabbitmq, :google_pubsub, :kafka]
 
-  def handler?(handler), do: Enum.member?(@used, handler) and Code.ensure_loaded?(Map.fetch!(@dependencies, handler))
+  @doc "The handler an entry runs on. Clustered phoenix_pubsub entries are replicated, on Ra."
+  def handler(entry) do
+    entry = Map.new(entry)
+    delivery = entry[:delivery] || []
+
+    cond do
+      entry[:type] == :logstream -> entry[:handler] || :kafka
+      entry[:handler] in [nil, :phoenix_pubsub] and entry[:run_on] == :cluster and delivery[:durability] != :memory -> :ra
+      true -> entry[:handler] || @default_handlers[entry[:type]]
+    end
+  end
+
+  def handler?(handler), do: Enum.member?(used(), handler) and Code.ensure_loaded?(Map.fetch!(@dependencies, handler))
+  defp used, do: @entries |> Enum.map(&handler/1) |> Enum.uniq()
+
   def broadway?, do: Enum.any?(@brokers, &handler?/1)
   def default_handler(type), do: Map.get(@default_handlers, type)
 end

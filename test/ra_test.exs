@@ -1,5 +1,5 @@
 defmodule ImmQueue.RaTest do
-  @moduledoc "TEST_PLAN.md section 12. Three members, and this node without a copy."
+  @moduledoc "TEST_PLAN.md section 12. `run_on: :cluster` only. Three peers become members, this node does not."
   use ExUnit.Case
   import ImmQueue.Harness
   alias ImmQueue.Handlers.Ra, as: Handler
@@ -13,15 +13,15 @@ defmodule ImmQueue.RaTest do
 
     on_exit(fn ->
       stop()
-      for key <- [:ra, :nodes], do: Application.delete_env(:imm_queue, key)
+      Application.put_env(:imm_queue, :nodes, ImmQueue.TestNodes.defaults())
       File.rm_rf(dir)
     end)
 
     %{dir: dir}
   end
 
-  defp entry(opts \\ []), do: [id: "emails", type: :queue, workers: [MyApp.SendEmail], handler: :ra] ++ opts
-  defp dead, do: [id: "emails_dead", type: :queue, workers: [MyApp.DeadEmail], handler: :ra]
+  defp entry(opts \\ []), do: [id: "emails", type: :queue, workers: [MyApp.SendEmail], run_on: :cluster] ++ opts
+  defp dead, do: [id: "emails_dead", type: :queue, workers: [MyApp.DeadEmail], run_on: :cluster]
 
   defp peer(name) do
     # Not over distribution, or a peer that is cut off would stop
@@ -34,15 +34,17 @@ defmodule ImmQueue.RaTest do
   end
 
   defp name(node), do: node |> to_string() |> String.split("@") |> hd() |> String.to_atom()
-  defp extra(members, dir), do: [ra: [nodes: members, data_dir: dir], nodes: [recover_after_ms: 1_000]]
+  @settings [replicas: 3, form_after_ms: 30_000, replace_after_ms: 600_000, recover_after_ms: 1_000]
+  defp extra(dir, settings), do: [nodes: Keyword.merge(@settings ++ [replica_dir: dir], settings)]
 
-  defp cluster(entries, dir, n \\ 3) do
+  # Peers are first by name, so they become the members
+  defp cluster(entries, dir, n \\ 3, settings \\ []) do
     members = for _ <- 1..n, do: peer(:"imm_ra_#{System.unique_integer([:positive])}")
     on_exit(fn -> for m <- members, do: halt(m) end)
-    extra = extra(members, dir)
-    fresh!(entries, extra)
+    extra = extra(dir, settings)
     for m <- members, do: Peers.boot(m, entries, extra)
-    ready(hd(entries)[:id])
+    fresh!(entries, extra)
+    for e <- entries, do: ready_id(e[:id])
     %{members: members, entries: entries, extra: extra}
   end
 
@@ -53,7 +55,7 @@ defmodule ImmQueue.RaTest do
     node
   end
 
-  defp ready(id), do: wait(fn -> is_map(ImmQueue.Handler.stats(Config.fetch!(id))) end)
+  defp ready_id(id), do: wait(fn -> is_map(ImmQueue.Handler.stats(Config.fetch!(id))) end)
   defp stats(id \\ "emails"), do: ImmQueue.Handler.stats(Config.fetch!(id))
   defp halt(node), do: :erpc.cast(node, :erlang, :halt, [])
 
@@ -88,7 +90,10 @@ defmodule ImmQueue.RaTest do
   end
 
   defp ordered?(messages),
-    do: messages |> Enum.group_by(& &1.partition_key, & &1.payload["n"]) |> Enum.all?(fn {_, ns} -> Enum.uniq(ns) == Enum.sort(Enum.uniq(ns)) end)
+    do:
+      messages
+      |> Enum.group_by(& &1.partition_key, & &1.payload["n"])
+      |> Enum.all?(fn {_, ns} -> Enum.uniq(ns) == Enum.sort(Enum.uniq(ns)) end)
 
   describe "settings" do
     test "ordering, concurrency, every server runs jobs, ttl, delay, headers", %{dir: dir} do
@@ -118,9 +123,9 @@ defmodule ImmQueue.RaTest do
       for {delivery, range} <- [{[ordering: :global_fifo], 1..1}, {[], 1..1}, {[max_concurrency: nil], 6..20}] do
         config = [entry(delivery: delivery)]
         for m <- members, do: :erpc.call(m, Supervisor, :stop, [ImmQueue])
+        stop()
         for m <- members, do: Peers.boot(m, config, extra)
-        fresh!(config, extra)
-        ready("emails")
+        boot!(config, extra)
         for n <- 1..20, do: send_message("emails", %{n: n, sleep: 150}, partition_key: "k#{n}")
         runs = until_done(20)
         assert length(starts(runs)) == 20
@@ -142,7 +147,7 @@ defmodule ImmQueue.RaTest do
       ]
 
       cluster([entry(opts), dead()], dir)
-      ready("emails_dead")
+      ready_id("emails_dead")
       send_message("emails", %{n: 1, do: "fail"}, partition_key: "a")
       send_message("emails", %{n: 2}, partition_key: "a")
       runs = starts(runs(5000))
@@ -162,16 +167,16 @@ defmodule ImmQueue.RaTest do
       assert length(starts(runs(3000))) == 2
       config = [entry(delivery: [guarantee: :at_most_once])]
       for m <- members, do: :erpc.call(m, Supervisor, :stop, [ImmQueue])
+      stop()
       for m <- members, do: Peers.boot(m, config, extra)
-      fresh!(config, extra)
-      ready("emails")
+      boot!(config, extra)
       send_message("emails", %{do: "kill_once"})
       assert [_] = starts(runs(3000))
     end
 
     test "pub_sub: every worker, filters", %{dir: dir} do
       audit = [module: MyApp.Audit, filter_pattern: ~s(attributes.region = "us")]
-      cluster([[id: "order_placed", type: :pub_sub, handler: :ra, workers: [MyApp.Welcome, audit]]], dir) |> Map.get(:members)
+      cluster([[id: "order_placed", type: :pub_sub, run_on: :cluster, workers: [MyApp.Welcome, audit]]], dir)
       for n <- 1..10, do: send_message("order_placed", %{n: n}, headers: %{"region" => if(rem(n, 2) == 0, do: "us", else: "eu")})
       runs = starts(runs(3000))
       assert {length(by(runs, MyApp.Welcome)), length(by(runs, MyApp.Audit))} == {10, 5}
@@ -200,7 +205,7 @@ defmodule ImmQueue.RaTest do
       c = cluster([entry()], dir)
       for n <- 1..6, do: send_message("emails", %{n: n, sleep: 1500})
       # The leader stays: it must not report what it can no longer confirm
-      {leader, others} = leader()
+      {_leader, others} = leader()
       Enum.each(others, &halt/1)
       wait(fn -> Enum.all?(others, &(&1 not in Node.list())) end)
       assert {:error, :no_majority} = ImmQueue.send("emails", %{payload: %{n: 0}, partition_key: "k"})
@@ -209,7 +214,7 @@ defmodule ImmQueue.RaTest do
       html = %{page: %{node: node()}, __changed__: nil} |> Dashboard.render() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
       assert html =~ "no majority"
       Enum.each(others, &back(c, &1))
-      ready("emails")
+      ready_id("emails")
       # The refused send may have been saved on a minority
       assert Enum.to_list(1..6) -- (until_done(6) |> finished() |> ns()) == []
 
@@ -220,9 +225,21 @@ defmodule ImmQueue.RaTest do
       done = runs(0) |> finished() |> ns()
       for m <- c.members, do: back(c, m)
       boot!(c.entries, c.extra)
-      ready("emails")
+      ready_id("emails")
       rest = until_done(8 - length(done)) |> finished() |> ns()
       assert Enum.sort(Enum.uniq(done ++ rest)) -- [0] == Enum.to_list(11..18)
+    end
+
+    test "crash before Ra notes the copy: it restarts from the copy, not as new", %{dir: dir} do
+      c = cluster([entry(delivery: [max_concurrency: 1])], dir)
+      for n <- 1..10, do: send_message("emails", %{n: n, sleep: 1000})
+      {_, [a, b]} = leader()
+      for m <- [a, b], do: :ok = :erpc.call(m, ImmQueue.RaProbe, :drop_note, ["emails"])
+      Enum.each([a, b], &halt/1)
+      Enum.each([a, b], &back(c, &1))
+      ready_id("emails")
+      for m <- [a, b], do: assert(:erpc.call(m, ImmQueue.Handlers.Ra.Member, :copy?, ["emails"]))
+      assert until_done(10) |> finished() |> ns() |> Enum.uniq() |> Enum.sort() == Enum.to_list(1..10)
     end
 
     test "emptied disk: rejoins, then the others go down one at a time", %{dir: dir} do
@@ -239,7 +256,7 @@ defmodule ImmQueue.RaTest do
       for other <- c.members -- [wiped] do
         halt(other)
         wait(fn -> other not in Node.list() end)
-        ready("emails")
+        ready_id("emails")
         back(c, other)
         wait(fn -> match?({:ok, _, _}, :ra.members({Handler.server("emails"), other}, 500)) end)
       end
@@ -269,11 +286,12 @@ defmodule ImmQueue.RaTest do
     end
 
     test "at_most_once, a server running jobs killed: lost, not run again", %{dir: dir} do
-      cluster([entry(delivery: [guarantee: :at_most_once, max_concurrency: 8])], dir)
-      {_, [dying | _]} = leader()
+      %{members: members} = cluster([entry(delivery: [guarantee: :at_most_once, max_concurrency: 8])], dir)
       for n <- 1..8, do: send_message("emails", %{n: n, sleep: 4000})
-      there = for {:start, _, m, ^dying, _} <- Enum.map(1..8, fn _ -> assert_receive({:start, _, _, _, _}, 8000) end), do: m
-      assert there != []
+      started = for _ <- 1..8, do: assert_receive({:start, _, _, _, _}, 8000)
+      # A member that runs some of them
+      dying = started |> Enum.map(&elem(&1, 3)) |> Enum.find(&(&1 in members))
+      there = for {:start, _, _, ^dying, _} = run <- started, do: run
       halt(dying)
       assert starts(runs(8000)) == []
       wait(fn -> count(:lost) == length(there) end)
@@ -281,7 +299,8 @@ defmodule ImmQueue.RaTest do
 
     test "connection cut and back: runs once", %{dir: dir} do
       c = cluster([entry(delivery: [max_concurrency: 8])], dir)
-      for m <- [node() | c.members], do: :erpc.call(m, Application, :put_env, [:imm_queue, :nodes, [recover_after_ms: 5000]])
+      settings = Keyword.put(c.extra[:nodes], :recover_after_ms, 5000)
+      for m <- [node() | c.members], do: :erpc.call(m, Application, :put_env, [:imm_queue, :nodes, settings])
       {_, [cut | _]} = leader()
       for n <- 1..8, do: send_message("emails", %{n: n, sleep: 2500})
       for _ <- 1..8, do: assert_receive({:start, _, _, _, _}, 8000)
@@ -348,10 +367,17 @@ defmodule ImmQueue.RaTest do
           for n <- 1..400 do
             command =
               case :rand.uniform(10) do
-                k when k <= 4 -> {:push, "d#{n}", "{}", Enum.random([nil, "a", "b"]), Enum.random([nil, n + 20])}
-                k when k <= 8 -> {:settle, :rand.uniform(150), :rand.uniform(3) - 1, Enum.random([:done, :done, {:retry, 0}, {:retry, 15}, :redeliver])}
-                9 -> Enum.random([{:down, Enum.random(pids), Enum.random([:noconnection, :noproc])}, {:nodeup, node()}, {:timeout, :due}])
-                10 -> attach.(Enum.random(pids))
+                k when k <= 4 ->
+                  {:push, "d#{n}", "{}", Enum.random([nil, "a", "b"]), Enum.random([nil, n + 20])}
+
+                k when k <= 8 ->
+                  {:settle, :rand.uniform(150), :rand.uniform(3) - 1, Enum.random([:done, :done, {:retry, 0}, {:retry, 15}, :redeliver])}
+
+                9 ->
+                  Enum.random([{:down, Enum.random(pids), Enum.random([:noconnection, :noproc])}, {:nodeup, node()}, {:timeout, :due}])
+
+                10 ->
+                  attach.(Enum.random(pids))
               end
 
             {n * 10, command}
@@ -378,34 +404,90 @@ defmodule ImmQueue.RaTest do
     end
   end
 
-  test "config" do
-    for bad <- [[], [nodes: []], [nodes: "a"], [nodes: [node()], other: 1]] do
-      assert {:error, {error, _}} = boot([entry()], ra: bad)
-      assert Exception.message(error) =~ ~r/:nodes|:other/
+  describe "members" do
+    defp members(id \\ "emails") do
+      {:ok, members, _} = :ra.members(Handler.ids(Config.fetch!(id), id), 2000)
+      members |> Enum.map(&elem(&1, 1)) |> Enum.sort()
     end
 
-    assert_raise ArgumentError, ~r/:run_on/, fn -> Config.validate!([entry(run_on: :server)]) end
-    assert_raise ArgumentError, ~r/:handler/, fn -> Config.validate!([[id: "l", type: :logstream, workers: [A], handler: :ra]]) end
-    assert [%{run_on: :cluster, delivery: %{guarantee: :at_least_once}}] = Config.validate!([entry()])
+    test "first start: the first 3 by name; the fourth sends and runs workers", %{dir: dir} do
+      %{members: peers} = cluster([entry(delivery: [max_concurrency: 20])], dir)
+      assert members() == Enum.sort(peers)
+      refute ImmQueue.Handlers.Ra.Member.copy?("emails")
+      for n <- 1..40, do: send_message("emails", %{n: n, sleep: 50})
+      assert until_done(40) |> starts() |> Enum.map(&elem(&1, 3)) |> Enum.uniq() |> Enum.member?(node())
+    end
+
+    test "fewer servers: forms after form_after_ms", %{dir: dir} do
+      started = System.monotonic_time(:millisecond)
+      %{members: [peer]} = cluster([entry()], dir, 1, form_after_ms: 2_000)
+      assert System.monotonic_time(:millisecond) - started >= 2_000
+      assert members() == Enum.sort([peer, node()])
+      send_message("emails", %{n: 1})
+      assert [_] = starts(runs(2000))
+    end
+
+    test "a member down past replace_after_ms is replaced; back, it deletes its copy", %{dir: dir} do
+      c = cluster([entry()], dir, 3, replace_after_ms: 3_000)
+      {_, [gone | _]} = leader()
+      halt(gone)
+      wait(fn -> members() == Enum.sort([node() | c.members -- [gone]]) end)
+      assert ImmQueue.Handlers.Ra.Member.copy?("emails")
+      back(c, gone)
+      wait(fn -> not :erpc.call(gone, ImmQueue.Handlers.Ra.Member, :copy?, ["emails"]) end)
+      assert members() == Enum.sort([node() | c.members -- [gone]])
+      send_message("emails", %{n: 1})
+      assert [_] = starts(runs(2000))
+    end
+
+    test "memory and back: config only", %{dir: dir} do
+      c = cluster(ImmQueue.Plan.get(:q2), dir)
+
+      for {step, replicated?} <- [q2m: false, q2: true] do
+        entries = ImmQueue.Plan.get(step)
+        for m <- c.members, do: :erpc.call(m, Supervisor, :stop, [ImmQueue])
+        for m <- c.members, do: Peers.boot(m, entries, c.extra)
+        boot!(entries, c.extra)
+        assert Config.fetch!("emails").handler == if(replicated?, do: :ra, else: :phoenix_pubsub)
+        for n <- 1..10, do: send_message("emails", %{n: n})
+        assert until_done(10) |> starts() |> payloads() |> Enum.sort() == Enum.to_list(1..10)
+      end
+    end
+  end
+
+  test "config, and what compiles" do
+    for bad <- [[replicas: 0], [form_after_ms: 0], [replace_after_ms: -1], [replica_dir: 1]] do
+      assert {:error, {error, _}} = boot([entry()], nodes: bad)
+      assert Exception.message(error) =~ ":nodes"
+    end
+
+    Application.put_env(:imm_queue, :nodes, ImmQueue.TestNodes.defaults())
+
+    assert [%{handler: :ra, run_on: :cluster, delivery: %{durability: :replicated, guarantee: :at_least_once}}] =
+             Config.validate!([entry()])
+
+    assert [%{handler: :phoenix_pubsub, delivery: %{durability: :memory, guarantee: :at_most_once}}] =
+             Config.validate!([entry(delivery: [durability: :memory])])
+
+    assert [%{handler: :ra}] = Config.validate!([entry(resilience: [max_retries: 2], delivery: [ttl_seconds: 5])])
+    assert_raise ArgumentError, ~r/:handler/, fn -> Config.validate!([entry(handler: :ra)]) end
+
+    for {entry, handler} <- [
+          {entry(), :ra},
+          {entry(delivery: [durability: :memory]), :phoenix_pubsub},
+          {entry(run_on: :server), :phoenix_pubsub},
+          {entry(handler: :oban), :oban},
+          {[id: "l", type: :logstream, run_on: :cluster], :kafka}
+        ],
+        do: assert(ImmQueue.Compiled.handler(entry) == handler)
+
     a = Config.validate!([entry()]) |> Map.new(&{&1.id, &1})
     b = Config.validate!([entry(delivery: [ordering: :global_fifo])]) |> Map.new(&{&1.id, &1})
     assert [{:warn, warning}] = ImmQueue.Changes.compare(a, b)
     assert warning =~ ":ordering"
-  end
-
-  test "Q3 to ra and back, config only", %{dir: dir} do
-    c = cluster(ImmQueue.Plan.get(:q5r), dir)
-
-    for step <- [:q3, :q5r, :q3] do
-      entries = ImmQueue.Plan.get(step)
-      for m <- c.members, do: :erpc.call(m, Supervisor, :stop, [ImmQueue])
-      for m <- c.members, do: Peers.boot(m, entries, c.extra)
-      boot!(entries, c.extra)
-      ready("emails")
-      for n <- 1..20, do: send_message("emails", %{n: n}, partition_key: "k#{rem(n, 3)}")
-      runs = until_done(20)
-      assert runs |> starts() |> payloads() |> Enum.sort() == Enum.to_list(1..20)
-      assert ordered_per_key?(runs)
-    end
+    m = Config.validate!([entry(delivery: [durability: :memory])]) |> Map.new(&{&1.id, &1})
+    assert [{:warn, warning}] = ImmQueue.Changes.compare(m, a)
+    assert warning =~ ":durability"
+    refute warning =~ ~r/ra/i
   end
 end

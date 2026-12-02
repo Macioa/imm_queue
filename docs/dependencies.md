@@ -10,7 +10,7 @@ Every handler is an optional dependency. Nothing unused is fetched or compiled.
 | `phoenix_pubsub` | Nothing extra |
 | `run_on: :dedicated_phoenix` | `dns_cluster` |
 | `handler: :oban` | `oban` |
-| `handler: :ra` | `ra` |
+| `run_on: :cluster` (replicated) | `ra` |
 | `handler: :sqs` | `broadway_sqs` |
 | `handler: :rabbitmq` | `broadway_rabbitmq` |
 | `handler: :google_pubsub` | `broadway_cloud_pub_sub`, `goth` |

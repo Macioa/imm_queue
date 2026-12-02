@@ -10,10 +10,10 @@
 | Step | Change |
 |---|---|
 | On the server | `[id: "emails", type: :queue, workers: [MyApp.SendEmail]]` |
-| Any server | Add `run_on: :cluster` |
+| Any server, copied to 3 | Add `run_on: :cluster` |
+| Any server, in memory | Also `delivery: [durability: :memory]` |
 | Dedicated server | Add `run_on: :dedicated_phoenix` and `options: [query: ...]` |
 | Durable, in your database | `handler: :oban` |
-| Replicated, on your own servers | `handler: :ra` and `config :imm_queue, ra: [nodes: [...]]` |
 | External | `handler: :sqs`, `:rabbitmq` or `:google_pubsub` |
 
 A `queue` or `pub_sub` can't become a Kafka `logstream`. `type` is fixed.

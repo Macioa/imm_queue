@@ -14,10 +14,10 @@ defmodule ImmQueue.Plan do
     %{
       q1: [[id: "emails", type: :queue, workers: [MyApp.SendEmail]]],
       q2: [[id: "emails", type: :queue, workers: [MyApp.SendEmail], run_on: :cluster]],
+      q2m: [[id: "emails", type: :queue, workers: [MyApp.SendEmail], run_on: :cluster, delivery: [durability: :memory]]],
       q3: [@emails ++ [run_on: :cluster, delivery: @five]],
       q4: [@emails ++ [handler: :oban, delivery: @five]],
       q5: durable(:oban),
-      q5r: durable(:ra),
       q6: durable(:sqs),
       q7: durable(:rabbitmq),
       q8: [

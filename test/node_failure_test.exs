@@ -10,13 +10,13 @@ defmodule ImmQueue.NodeFailureTest do
   setup do
     on_exit(fn ->
       stop()
-      Application.delete_env(:imm_queue, :nodes)
+      Application.put_env(:imm_queue, :nodes, ImmQueue.TestNodes.defaults())
       Application.delete_env(:imm_queue, :events)
     end)
   end
 
-  defp entry(id, opts \\ []), do: [id: id, type: :queue, workers: [MyApp.SendEmail], run_on: :cluster, delivery: [max_concurrency: nil]] ++ opts
-  defp safe(id, delivery \\ [max_concurrency: nil]), do: Keyword.put(entry(id), :delivery, [guarantee: :at_least_once] ++ delivery)
+  defp entry(id, opts \\ []), do: [id: id, type: :queue, workers: [MyApp.SendEmail], run_on: :cluster, delivery: [durability: :memory, max_concurrency: nil]] ++ opts
+  defp safe(id, delivery \\ [max_concurrency: nil]), do: Keyword.put(entry(id), :delivery, [durability: :memory, guarantee: :at_least_once] ++ delivery)
 
   # An id whose queue is held by `holder`
   defp held_by(holder, nodes), do: Enum.find(for(n <- 1..500, do: "q#{n}"), fn id -> Enum.max_by(nodes, &:erlang.phash2({id, &1})) == holder end)
@@ -293,7 +293,7 @@ defmodule ImmQueue.NodeFailureTest do
       assert Exception.message(error) =~ ":nodes"
     end
 
-    Application.delete_env(:imm_queue, :nodes)
+    Application.put_env(:imm_queue, :nodes, ImmQueue.TestNodes.defaults())
     assert {:error, _} = boot([[id: "x", type: :queue, workers: [MyApp.SendEmail], delivery: [guarantee: :at_least_once]]])
   end
 end

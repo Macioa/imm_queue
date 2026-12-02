@@ -1,8 +1,8 @@
 if ImmQueue.Compiled.handler?(:ra) do
   defmodule ImmQueue.Handlers.Ra do
     @moduledoc """
-    Replicated queues (Raft), one group per consumer. `config :imm_queue, ra: [nodes: [...]]` names the members.
-    A majority of them must be up. Any connected server can send and run workers.
+    Replicated queues: `run_on: :cluster`. One Raft group per consumer, members found from the connected
+    servers that run it (`ImmQueue.Handlers.Ra.Member`). A majority must be up. Every one of them can send and run workers.
     """
     @behaviour ImmQueue.Handler
 
@@ -84,10 +84,17 @@ if ImmQueue.Compiled.handler?(:ra) do
     end
 
     def system, do: @system
-    def nodes(channel), do: Config.options(channel)[:nodes]
+    @doc "The servers that run the consumer, this one first. Those without a copy pass a command on."
+    def ids(_channel, name) do
+      ImmQueue.Group
+      |> :pg.get_members(group(name))
+      |> Enum.map(&node/1)
+      |> Enum.uniq()
+      |> Enum.sort_by(&(&1 != node()))
+      |> Enum.map(&{server(name), &1})
+    end
 
-    # The nearest member first
-    def ids(channel, name), do: channel |> nodes() |> Enum.sort_by(&(&1 != node())) |> Enum.map(&{server(name), &1})
+    def group(name), do: {__MODULE__, name}
 
     # Ids come from config, so this makes one atom per consumer
     def server(name), do: String.to_atom("imm_queue_ra_" <> name)

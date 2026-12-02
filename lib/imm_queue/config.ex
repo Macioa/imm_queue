@@ -3,19 +3,20 @@ defmodule ImmQueue.Config do
 
   alias ImmQueue.{Channel, Compiled, Filter, Handler}
 
-  @handlers [:phoenix_pubsub, :oban, :ra, :sqs, :rabbitmq, :google_pubsub, :kafka]
+  @handlers [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub, :kafka]
   @allowed_handlers %{
     queue: @handlers -- [:kafka],
-    pub_sub: [:phoenix_pubsub, :ra, :rabbitmq, :google_pubsub],
+    pub_sub: [:phoenix_pubsub, :rabbitmq, :google_pubsub],
     logstream: [:kafka]
   }
-  @default_run_on %{phoenix_pubsub: :server, oban: :cluster, ra: :cluster}
+  @default_run_on %{phoenix_pubsub: :server, oban: :cluster}
   @backoff_ms 1_000
   @google_backoff_ms 10_000
   @backoff_max_ms 600_000
 
   @delivery [
     ordering: [type: {:in, [:unordered, :partitioned_fifo, :global_fifo]}, default: :unordered],
+    durability: [type: {:in, [:replicated, :memory]}],
     guarantee: [type: {:in, [:at_least_once, :at_most_once, :exactly_once]}],
     max_concurrency: [type: {:or, [:pos_integer, nil]}],
     ttl_seconds: [type: {:or, [:pos_integer, nil]}]
@@ -70,21 +71,6 @@ defmodule ImmQueue.Config do
 
   @dashboard_schema NimbleOptions.new!(max_period: [type: {:in, ImmQueue.History.periods()}, default: :hour])
 
-  @ra_schema NimbleOptions.new!(
-               nodes: [type: {:list, :atom}, required: true],
-               data_dir: [type: :string],
-               system: [type: :keyword_list, default: []]
-             )
-
-  defp ra!(%{handler: :ra} = channel) do
-    case channel |> options() |> NimbleOptions.validate(@ra_schema) do
-      {:ok, opts} -> if opts[:nodes] == [], do: refuse!(channel.id, :nodes, "ra needs at least one node")
-      {:error, %{key: key} = error} -> refuse!(channel.id, key, Exception.message(error))
-    end
-  end
-
-  defp ra!(_channel), do: :ok
-
   @doc "`config :imm_queue, events: [custom: [...], handlers: [...]]`, for every entry."
   def events do
     case :imm_queue |> Application.get_env(:events, []) |> keyword() |> NimbleOptions.validate(@events_schema) do
@@ -95,6 +81,10 @@ defmodule ImmQueue.Config do
 
   @nodes_schema NimbleOptions.new!(
                   recover_after_ms: [type: :pos_integer, default: 5_000],
+                  replicas: [type: :pos_integer, default: 3],
+                  form_after_ms: [type: :pos_integer, default: 5_000],
+                  replace_after_ms: [type: :pos_integer, default: 30_000],
+                  replica_dir: [type: :string, default: ".imm_queue/replicas"],
                   remember_ms: [type: :pos_integer, default: 3_600_000]
                 )
 
@@ -152,7 +142,6 @@ defmodule ImmQueue.Config do
     dashboard()
     nodes()
     Enum.each(channels, &compiled!/1)
-    Enum.each(channels, &ra!/1)
     event_handlers!(:events, events())
     Enum.each(channels, &event_handlers!(&1.id, &1.events))
     :persistent_term.put(__MODULE__, Map.new(channels, &{&1.id, &1}))
@@ -167,7 +156,7 @@ defmodule ImmQueue.Config do
 
   defp compiled!(channel) do
     Code.ensure_loaded?(Handler.module(channel)) ||
-      refuse!(channel.id, :handler, "#{channel.handler} was not compiled. Add imm_queue_dep_manager, run mix deps.get and recompile")
+      refuse!(channel.id, :handler, "#{if channel.handler == :ra, do: "run_on: :cluster", else: channel.handler} was not compiled. Add imm_queue_dep_manager, run mix deps.get and recompile")
   end
 
   def all, do: :persistent_term.get(__MODULE__, %{}) |> Map.values()
@@ -239,12 +228,12 @@ defmodule ImmQueue.Config do
     refuse.(handler not in @allowed_handlers[type], :handler, "#{handler} can't run a #{type}")
 
     refuse.(
-      opts[:run_on] && handler not in [:phoenix_pubsub, :oban, :ra],
+      opts[:run_on] && handler not in [:phoenix_pubsub, :oban],
       :run_on,
       "is not allowed on #{handler}"
     )
 
-    refuse.(handler in [:oban, :ra] && opts[:run_on] not in [nil, :cluster], :run_on, "must be :cluster on #{handler}")
+    refuse.(handler == :oban && opts[:run_on] not in [nil, :cluster], :run_on, "must be :cluster on oban")
 
     if opts[:run_on] == :dedicated_phoenix do
       case NimbleOptions.validate(opts[:options], @dedicated_schema) do
@@ -284,6 +273,7 @@ defmodule ImmQueue.Config do
     end)
 
     check_delivery!(handler, opts[:run_on], delivery, resilience, refuse)
+    check_durability!(handler, opts[:run_on], delivery, refuse)
     check_resilience!(handler, resilience, refuse)
     opts
   end
@@ -306,12 +296,12 @@ defmodule ImmQueue.Config do
     )
 
     refuse.(
-      delivery[:guarantee] == :at_most_once && resilience != [] && handler != :phoenix_pubsub,
+      delivery[:guarantee] == :at_most_once && resilience != [] && not memory?(handler, run_on, delivery),
       :resilience,
       "is not allowed with at_most_once"
     )
 
-    if handler == :phoenix_pubsub do
+    if memory?(handler, run_on, delivery) do
       refuse.(has?.(:ttl_seconds), :ttl_seconds, "is not allowed on phoenix_pubsub")
 
       refuse.(
@@ -331,6 +321,18 @@ defmodule ImmQueue.Config do
       "must be 600 to 2678400 on google_pubsub"
     )
   end
+
+  defp check_durability!(handler, run_on, delivery, refuse) do
+    durability = delivery[:durability]
+    refuse.(durability && handler != :phoenix_pubsub, :durability, "is for phoenix_pubsub")
+    refuse.(durability == :replicated && run_on != :cluster, :durability, "replicated needs run_on: :cluster")
+  end
+
+  @doc "A clustered phoenix_pubsub entry is copied to several servers unless it asks for memory."
+  def replicated?(handler, run_on, delivery),
+    do: handler in [nil, :phoenix_pubsub] and run_on == :cluster and Keyword.get(delivery || [], :durability) != :memory
+
+  defp memory?(handler, run_on, delivery), do: handler == :phoenix_pubsub and not replicated?(handler, run_on, delivery)
 
   defp check_resilience!(handler, resilience, refuse) do
     google? = handler == :google_pubsub
@@ -416,7 +418,8 @@ defmodule ImmQueue.Config do
   # ------------------------------------------------------------ defaults
 
   defp build(opts) do
-    handler = opts[:handler]
+    replicated? = replicated?(opts[:handler], opts[:run_on], opts[:delivery])
+    handler = if replicated?, do: :ra, else: opts[:handler]
 
     %Channel{
       id: opts[:id],
@@ -428,6 +431,7 @@ defmodule ImmQueue.Config do
       events: opts[:events],
       delivery: %{
         ordering: opts[:delivery][:ordering],
+        durability: durability(handler),
         guarantee:
           opts[:delivery][:guarantee] || if(handler == :phoenix_pubsub, do: :at_most_once, else: :at_least_once),
         max_concurrency:
@@ -446,6 +450,10 @@ defmodule ImmQueue.Config do
       }
     }
   end
+
+  defp durability(:ra), do: :replicated
+  defp durability(:phoenix_pubsub), do: :memory
+  defp durability(_handler), do: nil
 
   defp default_backoff_ms(:google_pubsub), do: @google_backoff_ms
   defp default_backoff_ms(_), do: @backoff_ms

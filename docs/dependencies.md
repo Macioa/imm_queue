@@ -2,7 +2,7 @@
 
 Every handler is an optional dependency. Nothing unused is fetched or compiled.
 
-1. `imm_queue_dep_manager` reads your queue config and adds the matching packages.
+1. `imm_dep_manager` reads your queue config and adds the matching packages.
 2. `imm_queue` compiles only the configured handlers whose packages are present.
 
 | Config | Fetched |

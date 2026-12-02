@@ -17,7 +17,7 @@ defmodule ImmQueue.MixProject do
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
 
-  # The app chooses the optional ones, normally through imm_queue_dep_manager
+  # The app chooses the optional ones, normally through imm_dep_manager
   defp deps do
     [
       {:nimble_options, "~> 1.1"},

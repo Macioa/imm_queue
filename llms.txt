@@ -11,7 +11,7 @@
 - Send: `ImmQueue.send(id, %{payload: map})`. Returns {:ok, message_id} or {:error, reason}.
 - Payloads are JSON. Workers read string keys: `message.payload["to"]`.
 - `ordering: :partitioned_fifo` requires `partition_key` on every message.
-- Add both libraries: imm_queue and imm_queue_dep_manager. Do not add handler packages by hand.
+- Add both libraries: imm_queue and imm_dep_manager. Do not add handler packages by hand.
 - After a handler change: `mix deps.get`, recompile, restart. Waiting messages are not moved.
 - Never change `type` of an existing id.
 - Not allowed: pub_sub on oban, sqs or kafka. queue on kafka. logstream on anything but kafka.

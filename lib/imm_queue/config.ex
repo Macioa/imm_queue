@@ -156,7 +156,7 @@ defmodule ImmQueue.Config do
 
   defp compiled!(channel) do
     Code.ensure_loaded?(Handler.module(channel)) ||
-      refuse!(channel.id, :handler, "#{if channel.handler == :ra, do: "run_on: :cluster", else: channel.handler} was not compiled. Add imm_queue_dep_manager, run mix deps.get and recompile")
+      refuse!(channel.id, :handler, "#{if channel.handler == :ra, do: "run_on: :cluster", else: channel.handler} was not compiled. Add imm_dep_manager, run mix deps.get and recompile")
   end
 
   def all, do: :persistent_term.get(__MODULE__, %{}) |> Map.values()

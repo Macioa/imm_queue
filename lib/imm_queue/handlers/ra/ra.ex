@@ -41,7 +41,8 @@ if ImmQueue.Compiled.handler?(:ra) do
       channel
       |> Channel.consumers()
       |> Enum.map(fn {name, _} ->
-        {:ok, {_, numbers}, _} = :ra.leader_query(ids(channel, name), {Machine, :stats, []}, 1_000)
+        # Only with a majority: a leader that lost it still answers its own queries
+        {:ok, numbers, _} = :ra.consistent_query(ids(channel, name), {Machine, :stats, []}, 1_000)
         numbers
       end)
       |> Enum.reduce(%{waiting: 0, running: 0, retrying: 0}, &Map.merge(&1, &2, fn _, a, b -> a + b end))

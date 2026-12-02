@@ -199,17 +199,16 @@ defmodule ImmQueue.RaTest do
     test "no majority: refused and shown; back: waiting jobs run; all restarted: still there", %{dir: dir} do
       c = cluster([entry()], dir)
       for n <- 1..6, do: send_message("emails", %{n: n, sleep: 1500})
-      {leader, [other, _]} = leader()
-      halt(leader)
-      halt(other)
-      wait(fn -> leader not in Node.list() and other not in Node.list() end)
+      # The leader stays: it must not report what it can no longer confirm
+      {leader, others} = leader()
+      Enum.each(others, &halt/1)
+      wait(fn -> Enum.all?(others, &(&1 not in Node.list())) end)
       assert {:error, :no_majority} = ImmQueue.send("emails", %{payload: %{n: 0}, partition_key: "k"})
       assert stats() == :not_available
       Process.sleep(7000)
       html = %{page: %{node: node()}, __changed__: nil} |> Dashboard.render() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
       assert html =~ "no majority"
-      back(c, leader)
-      back(c, other)
+      Enum.each(others, &back(c, &1))
       ready("emails")
       # The refused send may have been saved on a minority
       assert Enum.to_list(1..6) -- (until_done(6) |> finished() |> ns()) == []

@@ -15,9 +15,15 @@ if ImmQueue.Compiled.handler?(:ra) do
 
     @impl true
     def child_specs(channel) do
-      for {name, workers} <- Channel.consumers(channel), module <- [Member, Consumer] do
-        Supervisor.child_spec({module, {channel, name, workers}}, id: {module, name})
-      end
+      # Every release holds its copy (Member); only one holding the workers runs them (Consumer)
+      members =
+        for {name, workers} <- Channel.consumers(channel), do: Supervisor.child_spec({Member, {channel, name, workers}}, id: {Member, name})
+
+      consumers =
+        for {name, workers} <- Channel.running_consumers(channel),
+            do: Supervisor.child_spec({Consumer, {channel, name, workers}}, id: {Consumer, name})
+
+      members ++ consumers
     end
 
     @impl true

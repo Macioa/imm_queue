@@ -18,7 +18,7 @@ if ImmQueue.Compiled.handler?(:kafka) do
       client = %{id: {__MODULE__, :client, channel.id}, start: {__MODULE__, :start_client, [channel]}}
 
       consumers =
-        for {name, workers} <- Channel.consumers(channel) do
+        for {name, workers} <- Channel.running_consumers(channel) do
           %{id: {__MODULE__, name}, type: :supervisor, start: {__MODULE__, :start_link, [channel, name, workers]}}
         end
 

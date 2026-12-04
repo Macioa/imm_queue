@@ -1,12 +1,28 @@
 defmodule ImmQueue.Channel do
   @moduledoc "A config entry with every default filled in."
 
+  require Logger
+
   @type t :: %__MODULE__{}
   defstruct [:id, :type, :handler, :run_on, :delivery, :resilience, workers: [], options: [], events: [custom: [], handlers: []]]
 
   @doc "Independent readers: one for a queue, one per worker otherwise. Each is `{name, workers}`."
   def consumers(%{type: :queue, workers: workers, id: id}), do: [{id, workers}]
   def consumers(%{workers: workers, id: id}), do: Enum.map(workers, &{"#{id}.#{&1.id}", [&1]})
+
+  @doc """
+  The consumers this release runs: `consumers/1` with only the workers whose module is in it.
+  A release of some components lacks the others' workers. Their messages are left to the
+  releases that hold them, never run here and failed. Each skipped worker is logged.
+  """
+  def running_consumers(channel) do
+    {present, missing} = Enum.split_with(channel.workers, &Code.ensure_loaded?(&1.module))
+
+    for %{module: module} <- missing,
+        do: Logger.info("imm_queue #{inspect(channel.id)}: #{inspect(module)} is not in this release, its messages run elsewhere")
+
+    consumers(%{channel | workers: present}) |> Enum.reject(fn {_name, workers} -> workers == [] end)
+  end
 
   @doc "Does this server run the workers? A dedicated queue runs on its runners, or on servers named in its `query`."
   def runs_here?(%{run_on: :dedicated_phoenix} = channel), do: dedicated_here?(channel, ImmQueue.Config.runner())

@@ -15,7 +15,7 @@ defmodule ImmQueue.Handlers.PhoenixPubSub do
   @impl true
   def child_specs(channel) do
     coordinators =
-      for {name, workers} <- Channel.consumers(channel), Channel.runs_here?(channel) do
+      for {name, workers} <- Channel.running_consumers(channel), Channel.runs_here?(channel) do
         Supervisor.child_spec({Coordinator, {channel, name, workers}}, id: {Coordinator, name})
       end
 

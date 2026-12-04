@@ -15,10 +15,15 @@ if ImmQueue.Compiled.handler?(:sqs) do
     @default_retention 345_600
 
     @impl true
-    def child_specs(channel), do: [%{id: {__MODULE__, channel.id}, type: :supervisor, start: {__MODULE__, :start_link, [channel]}}]
+    # Nothing to start when none of the queue's workers is in this release
+    def child_specs(channel) do
+      if Channel.running_consumers(channel) == [],
+        do: [],
+        else: [%{id: {__MODULE__, channel.id}, type: :supervisor, start: {__MODULE__, :start_link, [channel]}}]
+    end
 
     def start_link(channel) do
-      [{name, workers}] = Channel.consumers(channel)
+      [{name, workers}] = Channel.running_consumers(channel)
       url = setup(channel)
 
       producer =

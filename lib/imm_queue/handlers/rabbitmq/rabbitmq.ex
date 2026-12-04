@@ -22,7 +22,7 @@ if ImmQueue.Compiled.handler?(:rabbitmq) do
       publisher = %{id: {Publisher, channel.id}, start: {Publisher, :start_link, [channel]}}
 
       consumers =
-        for {name, workers} <- Channel.consumers(channel) do
+        for {name, workers} <- Channel.running_consumers(channel) do
           %{id: {__MODULE__, name}, type: :supervisor, start: {__MODULE__, :start_link, [channel, name, workers]}}
         end
 

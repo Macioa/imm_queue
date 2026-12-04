@@ -4,6 +4,8 @@ defmodule ImmQueue.Runner do
   and telemetry are the same everywhere.
   """
 
+  require Logger
+
   alias ImmQueue.{Channel, Handler, Limiter, Message, Retry, Telemetry}
 
   @type outcome :: :done | :failed | {:retry, non_neg_integer} | :redeliver
@@ -62,6 +64,7 @@ defmodule ImmQueue.Runner do
       :killed ->
         redeliver? = not Channel.at_most_once?(channel)
         Telemetry.message_exception(metadata, duration, :exit, :killed, not redeliver?)
+        unless redeliver?, do: dropped(channel, worker, message, :killed)
         if redeliver?, do: :redeliver, else: :failed
 
       {kind, reason} ->
@@ -76,9 +79,17 @@ defmodule ImmQueue.Runner do
           not match?({:retry, _}, next)
         )
 
+        if next == :drop, do: dropped(channel, worker, message, {kind, reason})
         settle(next, native?, channel, message, metadata, attempt)
     end
   end
+
+  # A message that fails with no retry or dead letter left is gone: say so
+  defp dropped(channel, worker, message, reason),
+    do:
+      Logger.warning(
+        "imm_queue #{inspect(channel.id)}: message #{message.message_id} dropped, #{inspect(worker.module)} failed: #{inspect(reason, limit: 10, printable_limit: 200)}"
+      )
 
   # Google counts the last attempt itself and forwards the message
   defp settle(:dead_letter, true, _channel, _message, metadata, _attempt) do

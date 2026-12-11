@@ -71,6 +71,41 @@ defmodule ImmQueue.Config do
 
   @dashboard_schema NimbleOptions.new!(max_period: [type: {:in, ImmQueue.History.periods()}, default: :hour])
 
+  @process_on [:server, :lambda, :cloud_run]
+  @process_on_handler %{lambda: :sqs, cloud_run: :google_pubsub}
+
+  @doc """
+  `config :imm_queue, process_on: [orders: :lambda]`, set per environment. Where each queue's workers run:
+  `:server` (the default for any unlisted queue), `:lambda` (an `:sqs` queue) or `:cloud_run` (a `:google_pubsub` entry).
+  """
+  def process_on do
+    case Application.get_env(:imm_queue, :process_on, []) |> keyword() do
+      list when is_list(list) -> list
+      other -> refuse!(:process_on, :process_on, "must be a keyword list, got #{inspect(other)}")
+    end
+  end
+
+  @doc "Sets each channel's `process_on`. Raises on an unknown id, an unknown value or a handler the service can't consume."
+  def put_process_on!(channels, process_on) do
+    ids = Enum.map(channels, & &1.id)
+
+    for {id, value} <- process_on do
+      key = to_string(id)
+      if key not in ids, do: refuse!(:process_on, id, "names no channel")
+      if value not in @process_on, do: refuse!(key, :process_on, "must be one of #{inspect(@process_on)}, got #{inspect(value)}")
+    end
+
+    Enum.map(channels, fn channel ->
+      value = Enum.find_value(process_on, :server, fn {id, value} -> if to_string(id) == channel.id, do: value end)
+      needs = @process_on_handler[value]
+
+      if needs && channel.handler != needs,
+        do: refuse!(channel.id, :process_on, "#{value} needs handler: #{inspect(needs)}, not #{inspect(channel.handler)}")
+
+      %{channel | process_on: value}
+    end)
+  end
+
   @doc "`config :imm_queue, events: [custom: [...], handlers: [...]]`, for every entry."
   def events do
     case :imm_queue |> Application.get_env(:events, []) |> keyword() |> NimbleOptions.validate(@events_schema) do
@@ -137,7 +172,7 @@ defmodule ImmQueue.Config do
   end
 
   def load! do
-    channels = validate!(Application.get_env(:imm_queue, :queues_and_streams, []))
+    channels = :imm_queue |> Application.get_env(:queues_and_streams, []) |> validate!() |> put_process_on!(process_on())
     check_runner!(channels, runner())
     dashboard()
     nodes()
@@ -156,7 +191,11 @@ defmodule ImmQueue.Config do
 
   defp compiled!(channel) do
     Code.ensure_loaded?(Handler.module(channel)) ||
-      refuse!(channel.id, :handler, "#{if channel.handler == :ra, do: "run_on: :cluster", else: channel.handler} was not compiled. Add imm_dep_manager, run mix deps.get and recompile")
+      refuse!(
+        channel.id,
+        :handler,
+        "#{if channel.handler == :ra, do: "run_on: :cluster", else: channel.handler} was not compiled. Add imm_dep_manager, run mix deps.get and recompile"
+      )
   end
 
   def all, do: :persistent_term.get(__MODULE__, %{}) |> Map.values()
@@ -432,8 +471,7 @@ defmodule ImmQueue.Config do
       delivery: %{
         ordering: opts[:delivery][:ordering],
         durability: durability(handler),
-        guarantee:
-          opts[:delivery][:guarantee] || if(handler == :phoenix_pubsub, do: :at_most_once, else: :at_least_once),
+        guarantee: opts[:delivery][:guarantee] || if(handler == :phoenix_pubsub, do: :at_most_once, else: :at_least_once),
         max_concurrency:
           if(opts[:delivery][:ordering] == :global_fifo,
             do: 1,

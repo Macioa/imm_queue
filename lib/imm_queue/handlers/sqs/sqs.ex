@@ -8,7 +8,7 @@ if ImmQueue.Compiled.handler?(:sqs) do
 
     alias Broadway.Message, as: BroadwayMessage
     alias ImmQueue.{Channel, Config, Message, Pipeline}
-    alias ImmQueue.Handlers.SQS.Client
+    alias ImmQueue.Handlers.SQS.{Client, Event}
 
     @own_options [:endpoint, :broadway]
     @max_hide_seconds 43_200
@@ -92,15 +92,7 @@ if ImmQueue.Compiled.handler?(:sqs) do
 
     defp decode(%{data: data, metadata: %{attributes: attributes}}) do
       message = Message.decode(data)
-      {message, max(attributes["approximate_receive_count"] - delay_receives(message), 1)}
-    end
-
-    # A delayed message is received once per 12 hours before it is due
-    defp delay_receives(%{delay_until: nil}), do: 0
-
-    defp delay_receives(%{delay_until: iso, published_at: published}) do
-      {:ok, at, _} = DateTime.from_iso8601(iso)
-      ceil(max(DateTime.to_unix(at, :millisecond) - published, 0) / (@max_hide_seconds * 1000))
+      {message, Event.attempt(message, attributes["approximate_receive_count"])}
     end
 
     defp hide(message, ms), do: BroadwayMessage.configure_ack(message, on_failure: {:nack, min(ceil(ms / 1000), @max_hide_seconds)})
@@ -115,10 +107,7 @@ if ImmQueue.Compiled.handler?(:sqs) do
 
     defp producer_config(channel), do: Keyword.put(Config.options(channel)[:config] || [], :endpoint, endpoint(channel))
 
-    defp queue_name(channel) do
-      name = String.replace(channel.id, ~r/[^\w-]/, "-")
-      if Channel.ordered?(channel), do: name <> ".fifo", else: name
-    end
+    defp queue_name(channel), do: Event.queue_name(channel)
 
     # 128 characters, limited set
     defp group(text), do: if(text =~ ~r/^[\w.-]{1,128}$/, do: text, else: :crypto.hash(:sha256, text) |> Base.encode16())

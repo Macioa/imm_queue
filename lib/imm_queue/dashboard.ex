@@ -259,7 +259,15 @@ if Code.ensure_loaded?(Phoenix.LiveDashboard.PageBuilder) do
     defp row(%{id: id} = channel, data) do
       counted = for metric <- [:published, :processed, :failed, :lost, :recovered], do: {to_string(metric), sum(data.totals, id, metric)}
       values = extra(channel, data) ++ counted ++ [{"p95 ms", Stats.p95(data.totals, id) || "-"}]
-      %{id: id, handler: label(channel.handler), runs_on: channel.run_on || "broker", values: values, details: data.details[id], no_majority?: channel.handler == :ra and data.backlog[id] == :not_available}
+
+      %{
+        id: id,
+        handler: label(channel.handler),
+        runs_on: channel.run_on || "broker",
+        values: values,
+        details: data.details[id],
+        no_majority?: channel.handler == :ra and data.backlog[id] == :not_available
+      }
     end
 
     defp extra(%{type: :queue, id: id}, data) do

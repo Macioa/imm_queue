@@ -15,6 +15,8 @@ Every handler is an optional dependency. Nothing unused is fetched or compiled.
 | `handler: :rabbitmq` | `broadway_rabbitmq` |
 | `handler: :google_pubsub` | `broadway_cloud_pub_sub`, `goth` |
 | `handler: :kafka` | `broadway_kafka` |
+| `process_on: :lambda` | `req` |
+| `process_on: :cloud_run` | `bandit`, `plug` |
 
 Each brings its own dependencies.
 

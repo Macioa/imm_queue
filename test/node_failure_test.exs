@@ -15,11 +15,15 @@ defmodule ImmQueue.NodeFailureTest do
     end)
   end
 
-  defp entry(id, opts \\ []), do: [id: id, type: :queue, workers: [MyApp.SendEmail], run_on: :cluster, delivery: [durability: :memory, max_concurrency: nil]] ++ opts
-  defp safe(id, delivery \\ [max_concurrency: nil]), do: Keyword.put(entry(id), :delivery, [durability: :memory, guarantee: :at_least_once] ++ delivery)
+  defp entry(id, opts \\ []),
+    do: [id: id, type: :queue, workers: [MyApp.SendEmail], run_on: :cluster, delivery: [durability: :memory, max_concurrency: nil]] ++ opts
+
+  defp safe(id, delivery \\ [max_concurrency: nil]),
+    do: Keyword.put(entry(id), :delivery, [durability: :memory, guarantee: :at_least_once] ++ delivery)
 
   # An id whose queue is held by `holder`
-  defp held_by(holder, nodes), do: Enum.find(for(n <- 1..500, do: "q#{n}"), fn id -> Enum.max_by(nodes, &:erlang.phash2({id, &1})) == holder end)
+  defp held_by(holder, nodes),
+    do: Enum.find(for(n <- 1..500, do: "q#{n}"), fn id -> Enum.max_by(nodes, &:erlang.phash2({id, &1})) == holder end)
 
   defp cluster(entries, nodes, extra \\ []) do
     fresh!(entries, extra)
@@ -222,7 +226,11 @@ defmodule ImmQueue.NodeFailureTest do
     setup do
       a = peer()
       cluster([entry("emails")], [a])
-      wait(fn -> length(:pg.get_members(ImmQueue.Group, Ledger)) == 2 and length(:erpc.call(a, :pg, :get_members, [ImmQueue.Group, Ledger])) == 2 end)
+
+      wait(fn ->
+        length(:pg.get_members(ImmQueue.Group, Ledger)) == 2 and length(:erpc.call(a, :pg, :get_members, [ImmQueue.Group, Ledger])) == 2
+      end)
+
       %{a: a}
     end
 

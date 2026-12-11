@@ -5,7 +5,9 @@ defmodule ImmQueue.Handler do
   @callback publish(ImmQueue.Channel.t(), ImmQueue.Message.t()) :: :ok | {:error, term}
   @callback stats(ImmQueue.Channel.t()) :: map | :not_available
   @callback details(ImmQueue.Channel.t(), rates :: map) :: [String.t()]
-  @optional_callbacks stats: 1, details: 2
+  @doc "What publishing needs started, for a channel whose workers run elsewhere (`process_on` not `:server`)."
+  @callback publish_specs(ImmQueue.Channel.t()) :: [Supervisor.child_spec()]
+  @optional_callbacks stats: 1, details: 2, publish_specs: 1
 
   @modules %{
     phoenix_pubsub: ImmQueue.Handlers.PhoenixPubSub,
@@ -23,6 +25,15 @@ defmodule ImmQueue.Handler do
   def module(%{handler: handler}), do: Map.fetch!(@modules, handler)
   def child_specs(channel), do: module(channel).child_specs(channel)
   def publish(channel, message), do: module(channel).publish(channel, message)
+
+  @doc "The children for this release: consumers when the workers run on the server, otherwise only what publishing needs."
+  def specs(channel), do: if(ImmQueue.Channel.function?(channel), do: publish_specs(channel), else: child_specs(channel))
+
+  @doc "Only what publishing to the channel needs started. Nothing, on most handlers."
+  def publish_specs(channel) do
+    module = module(channel)
+    if Code.ensure_loaded?(module) and function_exported?(module, :publish_specs, 1), do: module.publish_specs(channel), else: []
+  end
 
   def stats(channel) do
     if function_exported?(module(channel), :stats, 1),

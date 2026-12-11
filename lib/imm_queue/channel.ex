@@ -4,7 +4,18 @@ defmodule ImmQueue.Channel do
   require Logger
 
   @type t :: %__MODULE__{}
-  defstruct [:id, :type, :handler, :run_on, :delivery, :resilience, workers: [], options: [], events: [custom: [], handlers: []]]
+  defstruct [
+    :id,
+    :type,
+    :handler,
+    :run_on,
+    :delivery,
+    :resilience,
+    process_on: :server,
+    workers: [],
+    options: [],
+    events: [custom: [], handlers: []]
+  ]
 
   @doc "Independent readers: one for a queue, one per worker otherwise. Each is `{name, workers}`."
   def consumers(%{type: :queue, workers: workers, id: id}), do: [{id, workers}]
@@ -28,6 +39,12 @@ defmodule ImmQueue.Channel do
   def runs_here?(%{run_on: :dedicated_phoenix} = channel), do: dedicated_here?(channel, ImmQueue.Config.runner())
 
   def runs_here?(_channel), do: true
+
+  @doc "Where the workers run: `:server`, `:lambda` or `:cloud_run` (`config :imm_queue, process_on: [...]`)."
+  def process_on(%{process_on: process_on}), do: process_on
+
+  @doc "Do the workers run in a function (Lambda, Cloud Run) rather than on a server?"
+  def function?(channel), do: process_on(channel) != :server
 
   @doc "Does this server start anything for the channel? A runner leaves shared queues to other servers."
   def starts_here?(_channel, nil), do: true

@@ -2,7 +2,8 @@ if ImmQueue.Compiled.handler?(:google_pubsub) do
   defmodule ImmQueue.Handlers.GooglePubSub do
     @moduledoc """
     Google Pub/Sub on BroadwayCloudPubSub. Retries, backoff and dead letters are the subscription's own.
-    Set `config :imm_queue, google_pubsub: [project: ..., goth: MyApp.Goth]`.
+    Set `config :imm_queue, google_pubsub: [project: ..., goth: MyApp.Goth]`. Without `goth`, the token comes from the
+    platform's metadata server.
     """
     @behaviour ImmQueue.Handler
 
@@ -22,6 +23,10 @@ if ImmQueue.Compiled.handler?(:google_pubsub) do
 
       [Supervisor.child_spec({Finch, name: finch(channel)}, id: {Finch, channel.id}) | [setup_spec(channel) | consumers]]
     end
+
+    @impl true
+    # Terraform owns the topic and the push subscription, so only the HTTP pool starts
+    def publish_specs(channel), do: [Supervisor.child_spec({Finch, name: finch(channel)}, id: {Finch, channel.id})]
 
     defp setup_spec(channel), do: %{id: {__MODULE__, :setup, channel.id}, start: {__MODULE__, :setup, [channel]}, restart: :temporary}
 
@@ -143,9 +148,13 @@ if ImmQueue.Compiled.handler?(:google_pubsub) do
     defp token(options) do
       case options[:token_generator] do
         {module, function, args} -> apply(module, function, args)
-        nil -> with {:ok, %{token: token}} <- Goth.fetch(options[:goth]), do: {:ok, token}
+        nil -> goth(options[:goth])
       end
     end
+
+    # No Goth configured: the platform's own service account, from the metadata server (Cloud Run, GKE, GCE)
+    defp goth(nil), do: with({:ok, %{token: token}} <- Goth.Token.fetch(%{source: {:metadata, []}}), do: {:ok, token})
+    defp goth(name), do: with({:ok, %{token: token}} <- Goth.fetch(name), do: {:ok, token})
 
     # Names must start with a letter and have no spaces
     defp path(channel, kind, name) do

@@ -34,6 +34,31 @@ Only for `phoenix_pubsub`. `oban` is always `:cluster`.
 | `:cluster` | Any connected server |
 | `:dedicated_phoenix` | Only its runners. See [migrating](migrating.md) |
 
+## process_on
+
+Where a queue's workers run, set per environment outside the queue entry. An unlisted queue runs on `:server`.
+
+```elixir
+# config.exs (unchanged)
+config :imm_queue, queues_and_streams: [[id: "orders", type: :queue, handler: :sqs, workers: [MyApp.OrderWorker]]]
+# prod.exs
+config :imm_queue, process_on: [orders: :lambda]
+```
+
+| Value | Runs on | Needs |
+|---|---|---|
+| `:server` | The release's servers, as before | |
+| `:lambda` | AWS Lambda, fed by an SQS event source mapping (with `ReportBatchItemFailures`) | `handler: :sqs`, `req` |
+| `:cloud_run` | GCP Cloud Run, fed by a Pub/Sub push subscription named like the consumer | `handler: :google_pubsub`, `bandit`, `plug` |
+
+An unknown id, an unknown value or a handler the service can't consume refuses to start. Servers never start
+consumers for a function queue; they still publish to it. A release that holds a function queue's workers and runs
+on that platform (`AWS_LAMBDA_RUNTIME_API` or `K_SERVICE` set) boots as that function with the same `bin/<name> start`: only the Registry, the task supervisor and the runtime
+(`ImmQueue.Function.Lambda`, a loop on `AWS_LAMBDA_RUNTIME_API`, or `ImmQueue.Function.Http`, `POST /` and
+`GET /healthz` on `PORT`). There is no cluster, ledger, dashboard stats or limiter there: concurrency is the
+function's setting, failures are logged, and the queue's own redrive or dead-letter policy moves dead letters.
+Without keys, SQS uses the function's role and Pub/Sub the metadata server's token.
+
 ## runner
 
 ```elixir

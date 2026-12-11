@@ -13,6 +13,9 @@ defmodule ImmQueue.Runner do
   @doc """
   Options: `attempt` (from 1), `limit` (cluster-wide limit on this consumer name, nil for none),
   `native_dead_letter` (the broker dead-letters on its own).
+
+  Off the server (`process_on` `:lambda` or `:cloud_run`) the platform owns both: there is no cluster-wide limit
+  (the function's own concurrency setting is the limit) and the broker's redrive policy dead-letters.
   """
   def run(channel, workers, message, opts \\ []) do
     worker = Channel.pick_worker(workers, message)
@@ -25,7 +28,7 @@ defmodule ImmQueue.Runner do
         :done
 
       true ->
-        Limiter.run(opts[:limit], Channel.max_concurrency(channel), fn ->
+        Limiter.run(limit(channel, opts), Channel.max_concurrency(channel), fn ->
           attempt(channel, worker, message, opts)
         end)
     end
@@ -69,7 +72,7 @@ defmodule ImmQueue.Runner do
 
       {kind, reason} ->
         next = Retry.next(channel, attempt)
-        native? = opts[:native_dead_letter] && next == :dead_letter
+        native? = (opts[:native_dead_letter] || Channel.function?(channel)) && next == :dead_letter
 
         Telemetry.message_exception(
           metadata,
@@ -83,6 +86,8 @@ defmodule ImmQueue.Runner do
         settle(next, native?, channel, message, metadata, attempt)
     end
   end
+
+  defp limit(channel, opts), do: if(Channel.function?(channel), do: nil, else: opts[:limit])
 
   # A message that fails with no retry or dead letter left is gone: say so
   defp dropped(channel, worker, message, reason),

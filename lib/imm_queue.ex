@@ -34,6 +34,31 @@ defmodule ImmQueue do
   @impl true
   def init(_opts) do
     channels = Config.load!()
+
+    case function_platforms(channels) do
+      [] -> server_tree(channels)
+      platforms -> function_tree(channels, platforms)
+    end
+  end
+
+  @doc """
+  The function platforms this release runs workers on: those of the channels with `process_on` `:lambda` or
+  `:cloud_run` whose workers are in the release, when the release runs on that platform (`AWS_LAMBDA_RUNTIME_API`
+  or `K_SERVICE` is set). Any of them makes the release a function. A server release that still holds the worker
+  module keeps booting as a server.
+  """
+  def function_platforms(channels, env \\ System.get_env()) do
+    channels
+    |> Enum.filter(&(Channel.function?(&1) and Enum.any?(&1.workers, fn worker -> Code.ensure_loaded?(worker.module) end)))
+    |> Enum.map(&Channel.process_on/1)
+    |> Enum.uniq()
+    |> Enum.filter(&Map.has_key?(env, platform_env(&1)))
+  end
+
+  defp platform_env(:lambda), do: "AWS_LAMBDA_RUNTIME_API"
+  defp platform_env(:cloud_run), do: "K_SERVICE"
+
+  defp server_tree(channels) do
     Changes.check!(channels)
     Events.attach(channels)
 
@@ -48,12 +73,34 @@ defmodule ImmQueue do
         {Task.Supervisor, name: ImmQueue.Tasks},
         ImmQueue.Ledger,
         ImmQueue.Nodes,
-        Stats | channels |> Enum.filter(&Channel.starts_here?(&1, Config.runner())) |> Enum.flat_map(&Handler.child_specs/1)
+        Stats | channels |> Enum.filter(&Channel.starts_here?(&1, Config.runner())) |> Enum.flat_map(&Handler.specs/1)
       ],
       strategy: :one_for_one,
       max_restarts: 100
     )
   end
+
+  # A function: no cluster, ledger, stats, limiter or consumers. The platform delivers the messages.
+  defp function_tree(channels, platforms) do
+    Events.attach(channels)
+    Events.attach_log()
+
+    Supervisor.init(
+      [
+        {Registry, keys: :unique, name: ImmQueue.Registry},
+        {Task.Supervisor, name: ImmQueue.Tasks}
+        | Enum.flat_map(channels, &publish_specs/1) ++ Enum.map(platforms, &runtime/1)
+      ],
+      strategy: :one_for_one,
+      max_restarts: 100
+    )
+  end
+
+  # Publishing from a function works on the brokers (SQS, Pub/Sub). Phoenix PubSub, Oban and Ra need a server.
+  defp publish_specs(channel), do: Handler.publish_specs(channel)
+
+  defp runtime(:lambda), do: ImmQueue.Function.Lambda
+  defp runtime(:cloud_run), do: ImmQueue.Function.Http
 
   @doc "Emit a custom event, declared in `events: [custom: [...]]`."
   def event(id, name, measurements \\ %{}, metadata \\ %{}),

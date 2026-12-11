@@ -4,7 +4,7 @@ defmodule ImmQueue.MixProject do
   def project do
     [
       app: :imm_queue,
-      version: "0.1.0",
+      version: "0.0.2",
       elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
@@ -34,6 +34,9 @@ defmodule ImmQueue.MixProject do
       {:goth, "~> 1.4", optional: true},
       {:req, "~> 0.5", optional: true},
       {:jason, "~> 1.4", optional: true},
+      # The function runtimes: req for Lambda's Runtime API, bandit and plug for Cloud Run's push endpoint
+      {:bandit, "~> 1.5", optional: true},
+      {:plug, "~> 1.16", optional: true},
       {:postgrex, "~> 0.19", only: :test}
     ] ++ kafka(System.get_env("IMM_QUEUE_WITHOUT"))
   end

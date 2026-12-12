@@ -6,12 +6,9 @@ if ImmQueue.Compiled.handler?(:sqs) do
     """
     @behaviour ImmQueue.Handler
 
-    alias Broadway.Message, as: BroadwayMessage
-    alias ImmQueue.{Channel, Config, Message, Pipeline}
+    alias ImmQueue.{Channel, Config, Message}
     alias ImmQueue.Handlers.SQS.{Client, Event}
 
-    @own_options [:endpoint, :broadway]
-    @max_hide_seconds 43_200
     @default_retention 345_600
 
     @impl true
@@ -22,34 +19,52 @@ if ImmQueue.Compiled.handler?(:sqs) do
         else: [%{id: {__MODULE__, channel.id}, type: :supervisor, start: {__MODULE__, :start_link, [channel]}}]
     end
 
-    def start_link(channel) do
-      [{name, workers}] = Channel.running_consumers(channel)
-      url = setup(channel)
+    # Consuming on a server. Without Broadway (every queue on a function) only publishing is compiled
+    if ImmQueue.Compiled.consumer?(:sqs) do
+      alias Broadway.Message, as: BroadwayMessage
+      alias ImmQueue.Pipeline
 
-      producer =
-        [
-          receive_interval: 200,
-          wait_time_seconds: 1,
-          visibility_timeout: 60,
-          # One at a time: a FIFO queue hands out several messages of a group together, which breaks order on retry
-          max_number_of_messages: if(Channel.ordered?(channel), do: 1, else: 10)
-        ]
-        |> Keyword.merge(channel |> Config.options() |> Keyword.drop(@own_options))
-        |> Keyword.merge(queue_url: url, attribute_names: :all, config: producer_config(channel))
+      @own_options [:endpoint, :broadway]
+      @max_hide_seconds 43_200
 
-      Pipeline.start_link(
-        name: name,
-        channel: channel,
-        workers: workers,
-        producer: {BroadwaySQS.Producer, producer},
-        decode: &decode/1,
-        retry: fn message, _decoded, _attempt, ms -> hide(message, ms) end,
-        wait: fn message, _decoded, ms -> hide(message, ms) end
-      )
+      def start_link(channel) do
+        [{name, workers}] = Channel.running_consumers(channel)
+        url = setup(channel)
+
+        producer =
+          [
+            receive_interval: 200,
+            wait_time_seconds: 1,
+            visibility_timeout: 60,
+            # One at a time: a FIFO queue hands out several messages of a group together, which breaks order on retry
+            max_number_of_messages: if(Channel.ordered?(channel), do: 1, else: 10)
+          ]
+          |> Keyword.merge(channel |> Config.options() |> Keyword.drop(@own_options))
+          |> Keyword.merge(queue_url: url, attribute_names: :all, config: producer_config(channel))
+
+        Pipeline.start_link(
+          name: name,
+          channel: channel,
+          workers: workers,
+          producer: {BroadwaySQS.Producer, producer},
+          decode: &decode/1,
+          retry: fn message, _decoded, _attempt, ms -> hide(message, ms) end,
+          wait: fn message, _decoded, ms -> hide(message, ms) end
+        )
+      end
+
+      @impl true
+      def details(channel, rates), do: Pipeline.Load.details(channel, rates)
+
+      defp decode(%{data: data, metadata: %{attributes: attributes}}) do
+        message = Message.decode(data)
+        {message, Event.attempt(message, attributes["approximate_receive_count"])}
+      end
+
+      defp hide(message, ms), do: BroadwayMessage.configure_ack(message, on_failure: {:nack, min(ceil(ms / 1000), @max_hide_seconds)})
+
+      defp producer_config(channel), do: Keyword.put(Config.options(channel)[:config] || [], :endpoint, endpoint(channel))
     end
-
-    @impl true
-    def details(channel, rates), do: Pipeline.Load.details(channel, rates)
 
     @impl true
     def publish(channel, message) do
@@ -90,13 +105,6 @@ if ImmQueue.Compiled.handler?(:sqs) do
 
     defp url(channel), do: :persistent_term.get({__MODULE__, channel.id}, nil) || setup(channel)
 
-    defp decode(%{data: data, metadata: %{attributes: attributes}}) do
-      message = Message.decode(data)
-      {message, Event.attempt(message, attributes["approximate_receive_count"])}
-    end
-
-    defp hide(message, ms), do: BroadwayMessage.configure_ack(message, on_failure: {:nack, min(ceil(ms / 1000), @max_hide_seconds)})
-
     defp call(channel, action, payload),
       do: Client.call(action, payload, endpoint(channel), Config.options(channel)[:config] || [])
 
@@ -104,8 +112,6 @@ if ImmQueue.Compiled.handler?(:sqs) do
       options = Config.options(channel)
       options[:endpoint] || "https://sqs.#{options[:config][:region] || System.get_env("AWS_REGION")}.amazonaws.com"
     end
-
-    defp producer_config(channel), do: Keyword.put(Config.options(channel)[:config] || [], :endpoint, endpoint(channel))
 
     defp queue_name(channel), do: Event.queue_name(channel)
 

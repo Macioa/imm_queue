@@ -31,6 +31,8 @@ defmodule ImmQueue.MixProject do
       {:broadway_sqs, "~> 1.0", optional: true},
       {:broadway_rabbitmq, "~> 0.8", optional: true},
       {:broadway_cloud_pub_sub, "~> 0.9 or ~> 1.0", optional: true},
+      # Finds the AWS credentials (env, ECS, EC2); broadway_sqs brings it too
+      {:aws_credentials, "~> 1.0", optional: true},
       {:goth, "~> 1.4", optional: true},
       {:req, "~> 0.5", optional: true},
       {:jason, "~> 1.4", optional: true},

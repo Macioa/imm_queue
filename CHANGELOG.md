@@ -13,6 +13,8 @@
   Optional dependencies: `req`, `bandit`, `plug`.
 - A function release boots a slim tree: no change check, `:pg`, nodes, ledger, stats or consumers. Failures are logged.
 - Off the server: no cluster-wide limiter and no library dead-letter republish (the broker's redrive handles it).
+- SQS and Pub/Sub compile without Broadway when no queue on them runs on a server: publishing needs only
+  `req` and `aws_credentials`, or `goth`. `ImmQueue.Compiled.packages/1` names the optional packages a release needs.
 - Google Pub/Sub without `goth` takes its token from the metadata server.
 
 ## 0.0.1

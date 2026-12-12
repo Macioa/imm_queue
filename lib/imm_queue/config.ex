@@ -190,7 +190,7 @@ defmodule ImmQueue.Config do
   end
 
   defp compiled!(channel) do
-    Code.ensure_loaded?(Handler.module(channel)) ||
+    (Code.ensure_loaded?(Handler.module(channel)) and (Channel.function?(channel) or Compiled.consumer?(channel.handler))) ||
       refuse!(
         channel.id,
         :handler,

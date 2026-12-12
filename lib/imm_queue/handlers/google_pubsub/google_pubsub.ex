@@ -7,10 +7,8 @@ if ImmQueue.Compiled.handler?(:google_pubsub) do
     """
     @behaviour ImmQueue.Handler
 
-    alias Broadway.Message, as: BroadwayMessage
-    alias ImmQueue.{Channel, Config, Message, Pipeline}
+    alias ImmQueue.{Channel, Config, Message}
 
-    @own_options [:project, :broadway, :subscription_settings, :topic_settings]
     @base_url "https://pubsub.googleapis.com"
     @default_retention 604_800
 
@@ -38,30 +36,46 @@ if ImmQueue.Compiled.handler?(:google_pubsub) do
       :ignore
     end
 
-    def start_link(channel, name, workers) do
-      ordered? = Channel.ordered?(channel)
+    # Consuming on a server. Without Broadway (every queue on a function) only publishing is compiled
+    if ImmQueue.Compiled.consumer?(:google_pubsub) do
+      alias Broadway.Message, as: BroadwayMessage
+      alias ImmQueue.Pipeline
 
-      producer =
-        [receive_interval: 200, max_number_of_messages: if(ordered?, do: 1, else: 10)]
-        |> Keyword.merge(channel |> Config.options() |> Keyword.drop(@own_options))
-        |> Keyword.merge(subscription: path(channel, "subscriptions", name), on_failure: {:nack, 0}, finch: finch(channel))
+      @own_options [:project, :broadway, :subscription_settings, :topic_settings]
 
-      Pipeline.start_link(
-        [
-          name: name,
-          channel: channel,
-          workers: workers,
-          producer: {BroadwayCloudPubSub.Producer, producer},
-          native_dead_letter: true,
-          decode: &decode(channel, &1),
-          # The subscription's retry policy sets the delay
-          retry: fn message, _decoded, _attempt, _ms -> BroadwayMessage.configure_ack(message, on_failure: {:nack, 0}) end
-        ] ++ if(ordered?, do: [partition_by: &:erlang.phash2(&1.metadata.orderingKey)], else: [])
-      )
+      def start_link(channel, name, workers) do
+        ordered? = Channel.ordered?(channel)
+
+        producer =
+          [receive_interval: 200, max_number_of_messages: if(ordered?, do: 1, else: 10)]
+          |> Keyword.merge(channel |> Config.options() |> Keyword.drop(@own_options))
+          |> Keyword.merge(subscription: path(channel, "subscriptions", name), on_failure: {:nack, 0}, finch: finch(channel))
+
+        Pipeline.start_link(
+          [
+            name: name,
+            channel: channel,
+            workers: workers,
+            producer: {BroadwayCloudPubSub.Producer, producer},
+            native_dead_letter: true,
+            decode: &decode(channel, &1),
+            # The subscription's retry policy sets the delay
+            retry: fn message, _decoded, _attempt, _ms -> BroadwayMessage.configure_ack(message, on_failure: {:nack, 0}) end
+          ] ++ if(ordered?, do: [partition_by: &:erlang.phash2(&1.metadata.orderingKey)], else: [])
+        )
+      end
+
+      @impl true
+      def details(channel, rates), do: Pipeline.Load.details(channel, rates)
+
+      # publishTime, because Google's own dead-lettering republishes the original body
+      defp decode(channel, %{data: data, metadata: metadata}) do
+        published = metadata.publishTime && DateTime.to_unix(metadata.publishTime, :millisecond)
+        message = Message.decode(data)
+        message = %{message | channel: channel.id, published_at: published || message.published_at}
+        {message, max(metadata.deliveryAttempt || 1, 1)}
+      end
     end
-
-    @impl true
-    def details(channel, rates), do: Pipeline.Load.details(channel, rates)
 
     @impl true
     def publish(channel, message) do
@@ -75,14 +89,6 @@ if ImmQueue.Compiled.handler?(:google_pubsub) do
     end
 
     # Cloud Monitoring holds the backlog, so stats/1 is not implemented and the backlog is "not available"
-
-    # publishTime, because Google's own dead-lettering republishes the original body
-    defp decode(channel, %{data: data, metadata: metadata}) do
-      published = metadata.publishTime && DateTime.to_unix(metadata.publishTime, :millisecond)
-      message = Message.decode(data)
-      message = %{message | channel: channel.id, published_at: published || message.published_at}
-      {message, max(metadata.deliveryAttempt || 1, 1)}
-    end
 
     defp create(client, channel, update?) do
       settings = Config.options(channel)[:topic_settings] || %{}

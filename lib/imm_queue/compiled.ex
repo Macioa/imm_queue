@@ -3,14 +3,28 @@ defmodule ImmQueue.Compiled do
 
   @entries Application.compile_env(:imm_queue, :queues_and_streams, [])
   @default_handlers %{queue: :phoenix_pubsub, pub_sub: :phoenix_pubsub, logstream: :kafka}
+  # What a handler needs to compile. SQS and Pub/Sub publish without Broadway: functions consume for them
   @dependencies %{
     oban: Oban,
     ra: :ra,
-    sqs: BroadwaySQS.Producer,
+    sqs: Req,
     rabbitmq: BroadwayRabbitMQ.Producer,
-    google_pubsub: BroadwayCloudPubSub.Producer,
+    google_pubsub: Goth,
     kafka: BroadwayKafka.Producer
   }
+  # What consuming on a server needs on top
+  @producers %{sqs: BroadwaySQS.Producer, google_pubsub: BroadwayCloudPubSub.Producer}
+  # Only the producers present when this library was compiled
+  @consuming for {handler, producer} <- @producers, Code.ensure_loaded?(producer), do: handler
+  @packages %{
+    oban: [:oban],
+    ra: [:ra],
+    sqs: [:req, :jason, :aws_credentials, :broadway_sqs],
+    rabbitmq: [:broadway_rabbitmq],
+    google_pubsub: [:goth, :finch, :jason, :broadway_cloud_pub_sub],
+    kafka: [:broadway_kafka]
+  }
+  @platform_packages %{lambda: [:req], cloud_run: [:bandit, :plug]}
   @brokers [:sqs, :rabbitmq, :google_pubsub, :kafka]
 
   @doc "The handler an entry runs on. Clustered phoenix_pubsub entries are replicated, on Ra."
@@ -26,8 +40,20 @@ defmodule ImmQueue.Compiled do
   end
 
   def handler?(handler), do: Enum.member?(used(), handler) and Code.ensure_loaded?(Map.fetch!(@dependencies, handler))
+
+  @doc "Whether the handler was compiled with what consuming on a server needs."
+  def consumer?(handler), do: not Map.has_key?(@producers, handler) or handler in @consuming
+
+  @doc """
+  The optional packages a release needs: those of the handlers in use, and of the function
+  `platforms` (`:lambda`, `:cloud_run`) its workers run on. A build that drops unused packages keeps them.
+  """
+  def packages(platforms \\ []) do
+    (Enum.flat_map(used(), &Map.get(@packages, &1, [])) ++ Enum.flat_map(platforms, &Map.get(@platform_packages, &1, []))) |> Enum.uniq()
+  end
+
   defp used, do: @entries |> Enum.map(&handler/1) |> Enum.uniq()
 
-  def broadway?, do: Enum.any?(@brokers, &handler?/1)
+  def broadway?, do: Enum.any?(@brokers, &(handler?(&1) and consumer?(&1)))
   def default_handler(type), do: Map.get(@default_handlers, type)
 end

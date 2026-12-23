@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.3
+
+- `name_prefix` for `sqs` and `google_pubsub`: every queue, topic and subscription name starts with it, so several
+  environments fit in one account. Queue ids stay the same in code.
+- On a function (`process_on`), a queue without `max_retries` gives every failed message back, so the redrive or
+  dead-letter policy decides. Before, SQS lost it after one try.
+
 ## 0.0.2
 
 - `config :imm_queue, process_on: [<queue id>: :server | :lambda | :cloud_run]`, per environment. A queue moves to

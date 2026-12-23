@@ -9,7 +9,8 @@ defmodule ImmQueue.Invoker do
   | `:cloud_run` | a Pub/Sub push envelope | `204` | `503` |
 
   A failed message is never republished here: the queue's redrive policy (SQS) or dead-letter policy (Pub/Sub)
-  moves it once its attempts run out.
+  moves it once its attempts run out. Without `max_retries` a message is always given back, so that policy alone
+  decides; with it, a message past its retries is dropped.
   """
 
   require Logger
@@ -61,7 +62,7 @@ defmodule ImmQueue.Invoker do
   defp route(consumers, name), do: Enum.find(consumers, &(key(&1) == name))
 
   defp key({name, %{handler: :sqs} = channel, _workers}), do: if(name == channel.id, do: SQSEvent.queue_name(channel), else: name)
-  defp key({name, _channel, _workers}), do: name
+  defp key({name, channel, _workers}), do: Config.cloud_name(channel, name)
 
   defp run_record(nil, record), do: unroutable(:lambda, SQSEvent.source_queue(record))
   defp run_record(consumer, record), do: decode_and_run(consumer, fn -> SQSEvent.decode_event(record) end)

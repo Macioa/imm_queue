@@ -12,6 +12,7 @@ defmodule ImmQueue.Channel do
     :delivery,
     :resilience,
     process_on: :server,
+    max_retries_set?: false,
     workers: [],
     options: [],
     events: [custom: [], handlers: []]

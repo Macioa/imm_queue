@@ -3,7 +3,7 @@ if ImmQueue.Compiled.handler?(:google_pubsub) do
     @moduledoc """
     Google Pub/Sub on BroadwayCloudPubSub. Retries, backoff and dead letters are the subscription's own.
     Set `config :imm_queue, google_pubsub: [project: ..., goth: MyApp.Goth]`. Without `goth`, the token comes from the
-    platform's metadata server.
+    platform's metadata server. `name_prefix: "staging-"` starts every topic's and subscription's name.
     """
     @behaviour ImmQueue.Handler
 
@@ -41,7 +41,7 @@ if ImmQueue.Compiled.handler?(:google_pubsub) do
       alias Broadway.Message, as: BroadwayMessage
       alias ImmQueue.Pipeline
 
-      @own_options [:project, :broadway, :subscription_settings, :topic_settings]
+      @own_options [:project, :name_prefix, :broadway, :subscription_settings, :topic_settings]
 
       def start_link(channel, name, workers) do
         ordered? = Channel.ordered?(channel)
@@ -165,7 +165,7 @@ if ImmQueue.Compiled.handler?(:google_pubsub) do
     # Names must start with a letter and have no spaces
     defp path(channel, kind, name) do
       project = Config.options(channel)[:project] || raise "set config :imm_queue, google_pubsub: [project: ...]"
-      "projects/#{project}/#{kind}/#{name}"
+      "projects/#{project}/#{kind}/#{Config.cloud_name(channel, name)}"
     end
 
     defp finch(channel), do: Module.concat(ImmQueue.Finch, channel.id)

@@ -159,6 +159,36 @@ defmodule ImmQueue.ProcessOnTest do
       assert Invoker.run(%{"Records" => [last]}, :lambda) == %{"batchItemFailures" => [%{"itemIdentifier" => last["messageId"]}]}
     end
 
+    test "lambda: without max_retries the redrive policy decides" do
+      load([orders: :lambda], [Keyword.delete(@orders, :resilience)])
+      late = record("orders", %{"do" => "fail"}, 9)
+      assert Invoker.run(%{"Records" => [late]}, :lambda) == %{"batchItemFailures" => [%{"itemIdentifier" => late["messageId"]}]}
+    end
+
+    test "max_retries: 0 still drops, and a server keeps its default" do
+      load([orders: :lambda], [Keyword.put(@orders, :resilience, max_retries: 0)])
+      assert Invoker.run(%{"Records" => [record("orders", %{"do" => "fail"})]}, :lambda) == %{"batchItemFailures" => []}
+      assert [%{resilience: %{max_retries: 0}}] = load([], [Keyword.delete(@orders, :resilience)])
+    end
+
+    test "events are routed by the prefixed name" do
+      for handler <- [:sqs, :google_pubsub] do
+        Application.put_env(:imm_queue, handler, name_prefix: "staging-")
+        on_exit(fn -> Application.delete_env(:imm_queue, handler) end)
+      end
+
+      two = fn entry -> [entry, Keyword.put(entry, :id, "other")] end
+      load([orders: :lambda, other: :lambda], two.(@orders))
+      assert ImmQueue.Handlers.SQS.Event.queue_name(Config.fetch!("orders")) == "staging-orders"
+      ok = Map.put(record("orders", %{"do" => "ok"}), "eventSourceARN", "arn:aws:sqs:us-east-1:123:staging-orders")
+      assert Invoker.run(%{"Records" => [ok]}, :lambda) == %{"batchItemFailures" => []}
+
+      load([events: :cloud_run, other: :cloud_run], two.(@events))
+      pushed = Map.put(envelope("events", %{"do" => "ok"}), "subscription", "projects/p/subscriptions/staging-events")
+      assert Invoker.run(pushed, :cloud_run) == 204
+      assert Invoker.run(envelope("events", %{"do" => "ok"}), :cloud_run) == 503
+    end
+
     test "cloud run: 204 when settled, 503 to run again" do
       load(events: :cloud_run)
       assert Invoker.run(envelope("events", %{"do" => "ok"}), :cloud_run) == 204

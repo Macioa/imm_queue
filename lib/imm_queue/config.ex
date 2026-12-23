@@ -85,6 +85,12 @@ defmodule ImmQueue.Config do
     end
   end
 
+  @doc """
+  The name a channel or subscription has on a cloud (`sqs`, `google_pubsub`): its id, after the handler's `name_prefix`
+  (`config :imm_queue, sqs: [name_prefix: "staging-"]`), so several environments fit in one account.
+  """
+  def cloud_name(channel, name), do: "#{options(channel)[:name_prefix]}#{name}"
+
   @doc "Sets each channel's `process_on`. Raises on an unknown id, an unknown value or a handler the service can't consume."
   def put_process_on!(channels, process_on) do
     ids = Enum.map(channels, & &1.id)
@@ -102,9 +108,15 @@ defmodule ImmQueue.Config do
       if needs && channel.handler != needs,
         do: refuse!(channel.id, :process_on, "#{value} needs handler: #{inspect(needs)}, not #{inspect(channel.handler)}")
 
-      %{channel | process_on: value}
+      %{channel | process_on: value, resilience: resilience(channel, needs)}
     end)
   end
+
+  # A function's queue redelivers and dead-letters by its own policy, unless the entry sets max_retries
+  defp resilience(%{max_retries_set?: false, resilience: resilience}, needs) when needs != nil,
+    do: %{resilience | max_retries: :infinite}
+
+  defp resilience(%{resilience: resilience}, _needs), do: resilience
 
   @doc "`config :imm_queue, events: [custom: [...], handlers: [...]]`, for every entry."
   def events do
@@ -468,6 +480,7 @@ defmodule ImmQueue.Config do
       workers: Enum.map(opts[:workers], &worker/1),
       options: opts[:options],
       events: opts[:events],
+      max_retries_set?: opts[:resilience][:max_retries] != nil,
       delivery: %{
         ordering: opts[:delivery][:ordering],
         durability: durability(handler),

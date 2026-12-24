@@ -117,7 +117,7 @@ if ImmQueue.Compiled.handler?(:kafka) do
           offsets: offsets,
           retention: -1,
           # As in BroadwayKafka's own groups
-          protocol: :roundrobin_v2
+          protocol: "roundrobin_v2"
         )
       end
     end

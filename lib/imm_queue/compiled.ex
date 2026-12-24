@@ -3,17 +3,18 @@ defmodule ImmQueue.Compiled do
 
   @entries Application.compile_env(:imm_queue, :queues_and_streams, [])
   @default_handlers %{queue: :phoenix_pubsub, pub_sub: :phoenix_pubsub, logstream: :kafka}
-  # What a handler needs to compile. SQS and Pub/Sub publish without Broadway: functions consume for them
+  # What a handler needs to compile. SQS, Pub/Sub and Service Bus publish without Broadway
   @dependencies %{
     oban: Oban,
     ra: :ra,
     sqs: Req,
     rabbitmq: BroadwayRabbitMQ.Producer,
     google_pubsub: Goth,
+    service_bus: :amqp10_client,
     kafka: BroadwayKafka.Producer
   }
   # What consuming on a server needs on top
-  @producers %{sqs: BroadwaySQS.Producer, google_pubsub: BroadwayCloudPubSub.Producer}
+  @producers %{sqs: BroadwaySQS.Producer, google_pubsub: BroadwayCloudPubSub.Producer, service_bus: Broadway}
   # Only the producers present when this library was compiled
   @consuming for {handler, producer} <- @producers, Code.ensure_loaded?(producer), do: handler
   @packages %{
@@ -22,10 +23,11 @@ defmodule ImmQueue.Compiled do
     sqs: [:req, :jason, :aws_credentials, :broadway_sqs],
     rabbitmq: [:broadway_rabbitmq],
     google_pubsub: [:goth, :finch, :jason, :broadway_cloud_pub_sub],
+    service_bus: [:amqp10_client, :broadway, :req],
     kafka: [:broadway_kafka]
   }
-  @platform_packages %{lambda: [:req], cloud_run: [:bandit, :plug]}
-  @brokers [:sqs, :rabbitmq, :google_pubsub, :kafka]
+  @platform_packages %{lambda: [:req], cloud_run: [:bandit, :plug], container_app: []}
+  @brokers [:sqs, :rabbitmq, :google_pubsub, :service_bus, :kafka]
 
   @doc "The handler an entry runs on. Clustered phoenix_pubsub entries are replicated, on Ra."
   def handler(entry) do
@@ -46,7 +48,7 @@ defmodule ImmQueue.Compiled do
 
   @doc """
   The optional packages a release needs: those of the handlers in use, and of the function
-  `platforms` (`:lambda`, `:cloud_run`) its workers run on. A build that drops unused packages keeps them.
+  `platforms` (`:lambda`, `:cloud_run`, `:container_app`) its workers run on. A build that drops unused packages keeps them.
   """
   def packages(platforms \\ []) do
     (Enum.flat_map(used(), &Map.get(@packages, &1, [])) ++ Enum.flat_map(platforms, &Map.get(@platform_packages, &1, []))) |> Enum.uniq()

@@ -50,14 +50,29 @@ config :imm_queue, process_on: [orders: :lambda]
 | `:server` | The release's servers, as before | |
 | `:lambda` | AWS Lambda, fed by an SQS event source mapping (with `ReportBatchItemFailures`) | `handler: :sqs`, `req` |
 | `:cloud_run` | GCP Cloud Run, fed by a Pub/Sub push subscription named like the consumer | `handler: :google_pubsub`, `bandit`, `plug` |
+| `:container_app` | Azure Container Apps, started by a scale rule on the Service Bus queue | `handler: :service_bus` |
 
 An unknown id, an unknown value or a handler the service can't consume refuses to start. Servers never start
 consumers for a function queue; they still publish to it. A release that holds a function queue's workers and runs
-on that platform (`AWS_LAMBDA_RUNTIME_API` or `K_SERVICE` set) boots as that function with the same `bin/<name> start`: only the Registry, the task supervisor and the runtime
-(`ImmQueue.Function.Lambda`, a loop on `AWS_LAMBDA_RUNTIME_API`, or `ImmQueue.Function.Http`, `POST /` and
-`GET /healthz` on `PORT`). There is no cluster, ledger, dashboard stats or limiter there: concurrency is the
+on that platform (`AWS_LAMBDA_RUNTIME_API`, `K_SERVICE` or `CONTAINER_APP_NAME` set) boots as that function with the same `bin/<name> start`: only the Registry, the task supervisor and the runtime
+(`ImmQueue.Function.Lambda`, a loop on `AWS_LAMBDA_RUNTIME_API`; `ImmQueue.Function.Http`, `POST /` and
+`GET /healthz` on `PORT`; or `ImmQueue.Function.ContainerApp`, which takes messages itself and needs no port). There is no cluster, ledger, dashboard stats or limiter there: concurrency is the
 function's setting, failures are logged, and the queue's own redrive or dead-letter policy moves dead letters.
-Without keys, SQS uses the function's role and Pub/Sub the metadata server's token.
+Without `max_retries` every failed message goes back to that policy; with it, a message past its retries is dropped.
+Without keys, SQS uses the function's role and Pub/Sub the metadata server's token. Service Bus always
+needs its connection string.
+
+## name_prefix
+
+```elixir
+config :imm_queue,
+  sqs: [name_prefix: "staging-"],
+  google_pubsub: [name_prefix: "staging-", project: "my-project"],
+  service_bus: [name_prefix: "staging-"]
+```
+
+The queue `"orders"` is then `staging-orders` on AWS, Google or Azure, and still `"orders"` in code. Changing it points at
+new, empty queues.
 
 ## runner
 
@@ -178,4 +193,4 @@ config :imm_queue, nodes: [recover_after_ms: 10_000]
 | Setting | Use | Default |
 |---|---|---|
 | `snapshot_path` | Last config, for [change checks](migrating.md) | `.imm_queue/<node>.snapshot` |
-| `oban`, `sqs`, `rabbitmq`, `google_pubsub`, `kafka`, `phoenix_pubsub` | [Connections](handlers.md) | |
+| `oban`, `sqs`, `rabbitmq`, `google_pubsub`, `service_bus`, `kafka`, `phoenix_pubsub` | [Connections](handlers.md) | |

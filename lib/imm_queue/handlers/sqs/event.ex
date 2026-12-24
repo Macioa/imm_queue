@@ -3,7 +3,7 @@ defmodule ImmQueue.Handlers.SQS.Event do
   SQS messages as Lambda delivers them. Needs no Broadway, so a function release can leave it out.
   """
 
-  alias ImmQueue.Message
+  alias ImmQueue.{Config, Message}
 
   # SQS hides a message at most 12 hours
   @max_hide_seconds 43_200
@@ -25,9 +25,9 @@ defmodule ImmQueue.Handlers.SQS.Event do
   def source_queue(%{"eventSourceARN" => arn}) when is_binary(arn), do: arn |> String.split(":") |> List.last()
   def source_queue(_record), do: nil
 
-  @doc "A channel's SQS queue name: the id, with `.fifo` when ordered."
+  @doc "A channel's SQS queue name: the id after its `name_prefix`, with `.fifo` when ordered."
   def queue_name(channel) do
-    name = String.replace(channel.id, ~r/[^\w-]/, "-")
+    name = channel |> Config.cloud_name(channel.id) |> String.replace(~r/[^\w-]/, "-")
     if ImmQueue.Channel.ordered?(channel), do: name <> ".fifo", else: name
   end
 

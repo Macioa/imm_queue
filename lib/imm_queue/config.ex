@@ -3,7 +3,7 @@ defmodule ImmQueue.Config do
 
   alias ImmQueue.{Channel, Compiled, Filter, Handler}
 
-  @handlers [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub, :kafka]
+  @handlers [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub, :service_bus, :kafka]
   @allowed_handlers %{
     queue: @handlers -- [:kafka],
     pub_sub: [:phoenix_pubsub, :rabbitmq, :google_pubsub],
@@ -71,12 +71,13 @@ defmodule ImmQueue.Config do
 
   @dashboard_schema NimbleOptions.new!(max_period: [type: {:in, ImmQueue.History.periods()}, default: :hour])
 
-  @process_on [:server, :lambda, :cloud_run]
-  @process_on_handler %{lambda: :sqs, cloud_run: :google_pubsub}
+  @process_on [:server, :lambda, :cloud_run, :container_app]
+  @process_on_handler %{lambda: :sqs, cloud_run: :google_pubsub, container_app: :service_bus}
 
   @doc """
   `config :imm_queue, process_on: [orders: :lambda]`, set per environment. Where each queue's workers run:
-  `:server` (the default for any unlisted queue), `:lambda` (an `:sqs` queue) or `:cloud_run` (a `:google_pubsub` entry).
+  `:server` (the default for any unlisted queue), `:lambda` (an `:sqs` queue),
+  `:cloud_run` (a `:google_pubsub` entry) or `:container_app` (a `:service_bus` queue).
   """
   def process_on do
     case Application.get_env(:imm_queue, :process_on, []) |> keyword() do
@@ -84,6 +85,12 @@ defmodule ImmQueue.Config do
       other -> refuse!(:process_on, :process_on, "must be a keyword list, got #{inspect(other)}")
     end
   end
+
+  @doc """
+  The name a channel or subscription has on a cloud (`sqs`, `google_pubsub`, `service_bus`): its id, after the handler's `name_prefix`
+  (`config :imm_queue, sqs: [name_prefix: "staging-"]`), so several environments fit in one account.
+  """
+  def cloud_name(channel, name), do: "#{options(channel)[:name_prefix]}#{name}"
 
   @doc "Sets each channel's `process_on`. Raises on an unknown id, an unknown value or a handler the service can't consume."
   def put_process_on!(channels, process_on) do
@@ -102,9 +109,15 @@ defmodule ImmQueue.Config do
       if needs && channel.handler != needs,
         do: refuse!(channel.id, :process_on, "#{value} needs handler: #{inspect(needs)}, not #{inspect(channel.handler)}")
 
-      %{channel | process_on: value}
+      %{channel | process_on: value, resilience: resilience(channel, needs)}
     end)
   end
+
+  # A function's queue redelivers and dead-letters by its own policy, unless the entry sets max_retries
+  defp resilience(%{max_retries_set?: false, resilience: resilience}, needs) when needs != nil,
+    do: %{resilience | max_retries: :infinite}
+
+  defp resilience(%{resilience: resilience}, _needs), do: resilience
 
   @doc "`config :imm_queue, events: [custom: [...], handlers: [...]]`, for every entry."
   def events do
@@ -468,6 +481,7 @@ defmodule ImmQueue.Config do
       workers: Enum.map(opts[:workers], &worker/1),
       options: opts[:options],
       events: opts[:events],
+      max_retries_set?: opts[:resilience][:max_retries] != nil,
       delivery: %{
         ordering: opts[:delivery][:ordering],
         durability: durability(handler),

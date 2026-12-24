@@ -14,7 +14,7 @@ defmodule ImmQueue.Runner do
   Options: `attempt` (from 1), `limit` (cluster-wide limit on this consumer name, nil for none),
   `native_dead_letter` (the broker dead-letters on its own).
 
-  Off the server (`process_on` `:lambda` or `:cloud_run`) the platform owns both: there is no cluster-wide limit
+  Off the server (`process_on` `:lambda`, `:cloud_run` or `:container_app`) the platform owns both: there is no cluster-wide limit
   (the function's own concurrency setting is the limit) and the broker's redrive policy dead-letters.
   """
   def run(channel, workers, message, opts \\ []) do

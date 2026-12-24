@@ -16,6 +16,7 @@ defmodule ImmQueue.Handler do
     sqs: ImmQueue.Handlers.SQS,
     rabbitmq: ImmQueue.Handlers.RabbitMQ,
     google_pubsub: ImmQueue.Handlers.GooglePubSub,
+    service_bus: ImmQueue.Handlers.ServiceBus,
     kafka: ImmQueue.Handlers.Kafka
   }
 

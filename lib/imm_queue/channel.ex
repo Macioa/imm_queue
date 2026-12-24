@@ -12,6 +12,7 @@ defmodule ImmQueue.Channel do
     :delivery,
     :resilience,
     process_on: :server,
+    max_retries_set?: false,
     workers: [],
     options: [],
     events: [custom: [], handlers: []]
@@ -40,10 +41,10 @@ defmodule ImmQueue.Channel do
 
   def runs_here?(_channel), do: true
 
-  @doc "Where the workers run: `:server`, `:lambda` or `:cloud_run` (`config :imm_queue, process_on: [...]`)."
+  @doc "Where the workers run: `:server`, `:lambda`, `:cloud_run` or `:container_app` (`config :imm_queue, process_on: [...]`)."
   def process_on(%{process_on: process_on}), do: process_on
 
-  @doc "Do the workers run in a function (Lambda, Cloud Run) rather than on a server?"
+  @doc "Do the workers run in a function (Lambda, Cloud Run, a container app) rather than on a server?"
   def function?(channel), do: process_on(channel) != :server
 
   @doc "Does this server start anything for the channel? A runner leaves shared queues to other servers."

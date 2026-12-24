@@ -3,6 +3,7 @@ if ImmQueue.Compiled.handler?(:sqs) do
     @moduledoc """
     SQS queues on BroadwaySQS. Queues are created at startup. Ordered channels use FIFO queues.
     Set `config: [region: ...]` as for BroadwaySQS, and `endpoint:` for anything but AWS.
+    `name_prefix: "staging-"` starts every queue's name on AWS.
     """
     @behaviour ImmQueue.Handler
 
@@ -24,7 +25,7 @@ if ImmQueue.Compiled.handler?(:sqs) do
       alias Broadway.Message, as: BroadwayMessage
       alias ImmQueue.Pipeline
 
-      @own_options [:endpoint, :broadway]
+      @own_options [:endpoint, :broadway, :name_prefix]
       @max_hide_seconds 43_200
 
       def start_link(channel) do

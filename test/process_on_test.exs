@@ -43,6 +43,7 @@ defmodule ImmQueue.ProcessOnTest do
 
   @orders [id: "orders", type: :queue, handler: :sqs, workers: [Worker], resilience: [max_retries: 2, backoff: :fixed, backoff_ms: 5]]
   @events [id: "events", type: :queue, handler: :google_pubsub, workers: [Worker]]
+  @mails [id: "mails", type: :queue, handler: :service_bus, workers: [Worker]]
   @local [id: "local", type: :queue, workers: [Worker]]
 
   defp load(process_on, entries \\ [@orders, @events, @local]) do
@@ -91,6 +92,15 @@ defmodule ImmQueue.ProcessOnTest do
       assert ImmQueue.function_platforms([orders, events, local], %{}) == []
     end
 
+    test "container_app on service_bus" do
+      [mails] = load([mails: :container_app], [@mails])
+      assert Channel.function?(mails)
+      assert mails.resilience.max_retries == :infinite
+      assert ImmQueue.function_platforms([mails], %{"CONTAINER_APP_NAME" => "mails"}) == [:container_app]
+      assert ImmQueue.function_platforms([mails], %{}) == []
+      assert_raise ArgumentError, ~r/container_app needs handler: :service_bus/, fn -> load(orders: :container_app) end
+    end
+
     test "server is accepted explicitly" do
       assert [%{process_on: :server} | _] = load(orders: :server)
     end
@@ -114,6 +124,8 @@ defmodule ImmQueue.ProcessOnTest do
 
     test "a function channel starts only what publishing needs" do
       [orders, events, _local] = load(orders: :lambda, events: :cloud_run)
+      [mails] = load([mails: :container_app], [@mails])
+      assert [%{id: {ImmQueue.Handlers.ServiceBus.Publisher, "mails"}}] = ImmQueue.Handler.specs(mails)
       assert ImmQueue.Handler.specs(orders) == []
       assert [%{id: {Finch, "events"}}] = ImmQueue.Handler.specs(events)
     end
@@ -157,6 +169,36 @@ defmodule ImmQueue.ProcessOnTest do
 
       last = record("orders", %{"do" => "fail"}, 2)
       assert Invoker.run(%{"Records" => [last]}, :lambda) == %{"batchItemFailures" => [%{"itemIdentifier" => last["messageId"]}]}
+    end
+
+    test "lambda: without max_retries the redrive policy decides" do
+      load([orders: :lambda], [Keyword.delete(@orders, :resilience)])
+      late = record("orders", %{"do" => "fail"}, 9)
+      assert Invoker.run(%{"Records" => [late]}, :lambda) == %{"batchItemFailures" => [%{"itemIdentifier" => late["messageId"]}]}
+    end
+
+    test "max_retries: 0 still drops, and a server keeps its default" do
+      load([orders: :lambda], [Keyword.put(@orders, :resilience, max_retries: 0)])
+      assert Invoker.run(%{"Records" => [record("orders", %{"do" => "fail"})]}, :lambda) == %{"batchItemFailures" => []}
+      assert [%{resilience: %{max_retries: 0}}] = load([], [Keyword.delete(@orders, :resilience)])
+    end
+
+    test "events are routed by the prefixed name" do
+      for handler <- [:sqs, :google_pubsub] do
+        Application.put_env(:imm_queue, handler, name_prefix: "staging-")
+        on_exit(fn -> Application.delete_env(:imm_queue, handler) end)
+      end
+
+      two = fn entry -> [entry, Keyword.put(entry, :id, "other")] end
+      load([orders: :lambda, other: :lambda], two.(@orders))
+      assert ImmQueue.Handlers.SQS.Event.queue_name(Config.fetch!("orders")) == "staging-orders"
+      ok = Map.put(record("orders", %{"do" => "ok"}), "eventSourceARN", "arn:aws:sqs:us-east-1:123:staging-orders")
+      assert Invoker.run(%{"Records" => [ok]}, :lambda) == %{"batchItemFailures" => []}
+
+      load([events: :cloud_run, other: :cloud_run], two.(@events))
+      pushed = Map.put(envelope("events", %{"do" => "ok"}), "subscription", "projects/p/subscriptions/staging-events")
+      assert Invoker.run(pushed, :cloud_run) == 204
+      assert Invoker.run(envelope("events", %{"do" => "ok"}), :cloud_run) == 503
     end
 
     test "cloud run: 204 when settled, 503 to run again" do

@@ -22,7 +22,7 @@ defmodule ImmQueue.ChangesTest do
 
   test "blocked" do
     check(:block, :type, @q, Keyword.put(@ps, :workers, [A]))
-    for h <- [:sqs, :google_pubsub], do: check(:block, :ordering, on(h), on(h, delivery: [ordering: :partitioned_fifo]))
+    for h <- [:sqs, :google_pubsub, :service_bus], do: check(:block, :ordering, on(h), on(h, delivery: [ordering: :partitioned_fifo]))
     global = on(:rabbitmq, delivery: [ordering: :global_fifo])
     check(:block, :ordering, on(:rabbitmq), global)
     check(:block, :ordering, global, on(:rabbitmq))
@@ -68,7 +68,7 @@ defmodule ImmQueue.ChangesTest do
   test "applied silently" do
     assert [] = compare(@q, @q ++ [run_on: :cluster, delivery: [durability: :memory]])
 
-    for h <- [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub],
+    for h <- [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub, :service_bus],
         do: assert([] = compare(on(h), on(h, delivery: [max_concurrency: 5])))
 
     backoff = fn b, ms, max -> on(:oban, resilience: [max_retries: 2, backoff: b, backoff_ms: ms] ++ max) end

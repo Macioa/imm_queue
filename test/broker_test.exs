@@ -35,8 +35,10 @@ defmodule ImmQueue.BrokerTest do
     end)
   end
 
-  for {handler, config} <- [oban: :q5, sqs: :q6, rabbitmq: :q7] do
+  for {handler, config} <- [oban: :q5, sqs: :q6, rabbitmq: :q7, service_bus: :q9] do
     describe "#{handler}" do
+      @describetag handler
+
       test "plan config: order per key, at most 5, both workers, two nodes" do
         config = get(unquote(config))
         start!(config)

@@ -6,7 +6,7 @@ defmodule ImmQueue.Runner do
 
   require Logger
 
-  alias ImmQueue.{Channel, Handler, Limiter, Message, Retry, Telemetry}
+  alias ImmQueue.{Channel, Clock, Handler, Limiter, Message, Retry, Telemetry}
 
   @type outcome :: :done | :failed | {:retry, non_neg_integer} | :redeliver
 
@@ -52,39 +52,32 @@ defmodule ImmQueue.Runner do
   end
 
   defp attempt(channel, worker, message, opts) do
-    attempt = opts[:attempt] || 1
     metadata = Telemetry.metadata(channel, worker)
     start = System.monotonic_time()
     Telemetry.message_start(metadata)
     result = execute(worker.module, message)
-    duration = System.monotonic_time() - start
+    conclude(result, {channel, worker, message}, metadata, System.monotonic_time() - start, opts)
+  end
 
-    case result do
-      :ok ->
-        Telemetry.message_stop(metadata, duration)
-        :done
+  defp conclude(:ok, _run, metadata, duration, _opts) do
+    Telemetry.message_stop(metadata, duration)
+    :done
+  end
 
-      :killed ->
-        redeliver? = not Channel.at_most_once?(channel)
-        Telemetry.message_exception(metadata, duration, :exit, :killed, not redeliver?)
-        unless redeliver?, do: dropped(channel, worker, message, :killed)
-        if redeliver?, do: :redeliver, else: :failed
+  defp conclude(:killed, {channel, worker, message}, metadata, duration, _opts) do
+    final? = Channel.at_most_once?(channel)
+    Telemetry.message_exception(metadata, duration, :exit, :killed, final?)
+    if final?, do: dropped(channel, worker, message, :killed)
+    if final?, do: :failed, else: :redeliver
+  end
 
-      {kind, reason} ->
-        next = Retry.next(channel, attempt)
-        native? = (opts[:native_dead_letter] || Channel.function?(channel)) && next == :dead_letter
-
-        Telemetry.message_exception(
-          metadata,
-          duration,
-          kind,
-          reason,
-          not match?({:retry, _}, next)
-        )
-
-        if next == :drop, do: dropped(channel, worker, message, {kind, reason})
-        settle(next, native?, channel, message, metadata, attempt)
-    end
+  defp conclude({kind, reason}, {channel, worker, message}, metadata, duration, opts) do
+    attempt = opts[:attempt] || 1
+    next = Retry.next(channel, attempt)
+    native? = (opts[:native_dead_letter] || Channel.function?(channel)) && next == :dead_letter
+    Telemetry.message_exception(metadata, duration, kind, reason, not match?({:retry, _}, next))
+    if next == :drop, do: dropped(channel, worker, message, {kind, reason})
+    settle(next, native?, channel, message, metadata, attempt)
   end
 
   defp limit(channel, opts), do: if(Channel.function?(channel), do: nil, else: opts[:limit])
@@ -104,7 +97,7 @@ defmodule ImmQueue.Runner do
 
   defp settle(:dead_letter, _, channel, message, metadata, attempt) do
     target = ImmQueue.Config.fetch!(channel.resilience.dead_letter_id)
-    copy = %{message | channel: target.id, published_at: Message.now(), delay_until: nil}
+    copy = %{message | channel: target.id, published_at: Clock.now(), delay_until: nil}
     # An unordered source has no key. Ordered targets still need one.
     copy = %{copy | partition_key: copy.partition_key || copy.message_id}
 

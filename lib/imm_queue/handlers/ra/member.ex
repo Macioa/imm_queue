@@ -7,7 +7,7 @@ if ImmQueue.Compiled.handler?(:ra) do
     use GenServer
     require Logger
 
-    alias ImmQueue.Config
+    alias ImmQueue.{Clock, Cluster, Config}
     alias ImmQueue.Handlers.Ra, as: Handler
     alias ImmQueue.Handlers.Ra.Machine
 
@@ -26,7 +26,7 @@ if ImmQueue.Compiled.handler?(:ra) do
       :pg.join(ImmQueue.Group, Handler.group(name), self())
       send(self(), :check)
 
-      {:ok, %{channel: channel, name: name, me: {Handler.server(name), node()}, known?: false, alone_since: mono(), down: %{}}}
+      {:ok, %{channel: channel, name: name, me: {Handler.server(name), node()}, known?: false, alone_since: Clock.monotonic(), down: %{}}}
     end
 
     @impl true
@@ -116,7 +116,7 @@ if ImmQueue.Compiled.handler?(:ra) do
               :ok
           end
 
-          %{state | alone_since: mono()}
+          %{state | alone_since: Clock.monotonic()}
 
         :no_leader ->
           found(state)
@@ -127,7 +127,7 @@ if ImmQueue.Compiled.handler?(:ra) do
     defp found(state) do
       %{replicas: replicas, form_after_ms: wait} = Map.new(Config.nodes())
       nodes = candidates(state.name)
-      ready? = length(nodes) >= replicas or mono() - state.alone_since >= wait
+      ready? = length(nodes) >= replicas or Clock.monotonic() - state.alone_since >= wait
 
       # A server with a copy is restarting: the group exists
       if ready? and hd(nodes) == node() and not Enum.any?(nodes, &copy_on?(&1, state.name)) do
@@ -151,7 +151,7 @@ if ImmQueue.Compiled.handler?(:ra) do
 
     defp forget(state, leader) do
       with {:ok, _, _} <- :ra.remove_member(leader, state.me, @call_ms),
-           do: Handler.command(state.channel, state.name, {:forget, node()}, 3)
+           do: Handler.command(state.name, {:forget, node()}, 3)
     end
 
     defp had_copy?(leader) do
@@ -184,7 +184,7 @@ if ImmQueue.Compiled.handler?(:ra) do
     # Removed while it was away: its copy is old
     defp leave(state) do
       :ra.force_delete_server(Handler.system(), state.me)
-      %{state | alone_since: mono()}
+      %{state | alone_since: Clock.monotonic()}
     end
 
     # The leader keeps `replicas` members: one change at a time, adding before removing
@@ -192,8 +192,8 @@ if ImmQueue.Compiled.handler?(:ra) do
       %{replicas: replicas, replace_after_ms: replace_after} = Map.new(Config.nodes())
       up = candidates(state.name)
       nodes = Enum.map(members, &elem(&1, 1))
-      down = Map.new(nodes -- up, &{&1, Map.get(state.down, &1, mono())})
-      dead = for {node, since} <- down, mono() - since >= replace_after, do: node
+      down = Map.new(nodes -- up, &{&1, Map.get(state.down, &1, Clock.monotonic())})
+      dead = for {node, since} <- down, Clock.monotonic() - since >= replace_after, do: node
       spare = up -- nodes
       add = fn [node | _] -> :ra.add_member(state.me, {Handler.server(state.name), node}, @call_ms) end
       remove = fn [node | _] -> :ra.remove_member(state.me, {Handler.server(state.name), node}, @call_ms) end
@@ -218,7 +218,7 @@ if ImmQueue.Compiled.handler?(:ra) do
     defp known(%{known?: true} = state), do: state
 
     defp known(state) do
-      case Handler.command(state.channel, state.name, {:member, node()}, 1) do
+      case Handler.command(state.name, {:member, node()}, 1) do
         :ok -> %{state | known?: true}
         _ -> state
       end
@@ -237,7 +237,7 @@ if ImmQueue.Compiled.handler?(:ra) do
     end
 
     defp candidates(name),
-      do: name |> Handler.group() |> then(&:pg.get_members(ImmQueue.Group, &1)) |> Enum.map(&node/1) |> Enum.uniq() |> Enum.sort()
+      do: name |> Handler.group() |> Cluster.nodes() |> Enum.sort()
 
     # Shared by every group on this server
     defp system! do
@@ -253,7 +253,5 @@ if ImmQueue.Compiled.handler?(:ra) do
         {:error, {:already_started, _}} -> :ok
       end
     end
-
-    defp mono, do: System.monotonic_time(:millisecond)
   end
 end

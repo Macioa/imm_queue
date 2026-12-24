@@ -2,7 +2,7 @@ defmodule ImmQueue.Nodes do
   @moduledoc "Watches the servers, and reports each one that goes down or comes back, once."
   use GenServer
 
-  alias ImmQueue.{Channel, Config, History, Telemetry}
+  alias ImmQueue.{Channel, Clock, Config, History, Stats, Telemetry}
 
   @topic "imm_queue:nodes"
   @beat_ms 1_000
@@ -27,7 +27,7 @@ defmodule ImmQueue.Nodes do
   def init(_) do
     Process.flag(:trap_exit, true)
     Phoenix.PubSub.subscribe(ImmQueue.PubSub, @topic)
-    Phoenix.PubSub.subscribe(ImmQueue.PubSub, "imm_queue:stats")
+    Phoenix.PubSub.subscribe(ImmQueue.PubSub, Stats.topic())
     :net_kernel.monitor_nodes(true)
     :timer.send_interval(@beat_ms, :beat)
     send(self(), :beat)
@@ -35,7 +35,7 @@ defmodule ImmQueue.Nodes do
     me = %{
       node: node(),
       boot: boot(),
-      started_at: now(),
+      started_at: Clock.now(),
       runner?: Config.runner() != nil,
       ids: for(channel <- Config.all(), Channel.starts_here?(channel, Config.runner()), Channel.runs_here?(channel), do: channel.id)
     }
@@ -90,7 +90,7 @@ defmodule ImmQueue.Nodes do
       {info, nodes} ->
         {work, rest} = Map.pop(state.work, node, %{})
         work = Map.new(info.ids, &{&1, Map.take(work[&1] || %{}, [:waiting, :running])})
-        pending = %{node: node, boot: info.boot, reason: reason, down_at: now(), work: work, due: mono() + @settle_ms}
+        pending = %{node: node, boot: info.boot, reason: reason, down_at: Clock.now(), work: work, due: Clock.monotonic() + @settle_ms}
         %{state | nodes: nodes, work: rest, pending: Map.put(state.pending, {node, info.boot}, pending)}
     end
   end
@@ -104,8 +104,8 @@ defmodule ImmQueue.Nodes do
     state = %{state | pending: Map.reject(state.pending, fn {_, p} -> Enum.any?(state.incidents, &reported?(&1, p)) end)}
 
     case leader?(state) do
-      true -> state |> report_down(mono()) |> report_up()
-      false -> report_down(state, mono() - @fallback_ms)
+      true -> state |> report_down(Clock.monotonic()) |> report_up()
+      false -> report_down(state, Clock.monotonic() - @fallback_ms)
     end
   end
 
@@ -126,7 +126,7 @@ defmodule ImmQueue.Nodes do
     up = [node() | Map.keys(state.nodes)]
 
     for {_, %{up_at: nil} = incident} <- state.incidents, incident.node in up, reduce: state do
-      state -> report(state, %{incident | up_at: now()}, :up)
+      state -> report(state, %{incident | up_at: Clock.now()}, :up)
     end
   end
 
@@ -155,7 +155,7 @@ defmodule ImmQueue.Nodes do
   defp merge(mine, theirs), do: Map.merge(mine, theirs, fn _, a, b -> if a.up_at, do: a, else: b end)
 
   defp prune(state) do
-    oldest = now() - 1000 * History.seconds(Config.dashboard()[:max_period])
+    oldest = Clock.now() - 1000 * History.seconds(Config.dashboard()[:max_period])
     kept = for i <- state.incidents |> newest() |> Enum.take(@keep), i.down_at >= oldest, into: %{}, do: {i.id, i}
     %{state | incidents: kept}
   end
@@ -164,6 +164,4 @@ defmodule ImmQueue.Nodes do
 
   # Tells a restart from a reconnect
   defp boot, do: "#{:erlang.system_info(:creation)}#{:erlang.pid_to_list(self())}"
-  defp now, do: System.system_time(:millisecond)
-  defp mono, do: System.monotonic_time(:millisecond)
 end

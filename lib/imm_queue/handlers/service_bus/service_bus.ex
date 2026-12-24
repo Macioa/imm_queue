@@ -8,10 +8,11 @@ if ImmQueue.Compiled.handler?(:service_bus) do
     """
     @behaviour ImmQueue.Handler
 
+    alias ImmQueue.Handler
     alias ImmQueue.Handlers.ServiceBus.{Client, Publisher}
 
     @impl true
-    def child_specs(channel), do: [setup_spec(channel) | publish_specs(channel)] ++ consumer_specs(channel)
+    def child_specs(channel), do: [Handler.setup_spec(__MODULE__, channel) | publish_specs(channel)] ++ consumer_specs(channel)
 
     @impl true
     def publish_specs(channel), do: [Publisher.child_spec(channel)]
@@ -32,8 +33,6 @@ if ImmQueue.Compiled.handler?(:service_bus) do
       :ignore
     end
 
-    defp setup_spec(channel), do: %{id: {__MODULE__, :setup, channel.id}, start: {__MODULE__, :setup, [channel]}, restart: :temporary}
-
     # Consuming, on a server or in a container app. Without Broadway only publishing is compiled
     if ImmQueue.Compiled.consumer?(:service_bus) do
       alias Broadway.Message, as: BroadwayMessage
@@ -44,10 +43,7 @@ if ImmQueue.Compiled.handler?(:service_bus) do
       @max_hold_ms 240_000
 
       @doc "The channel's pipeline, when one of its workers is in this release."
-      def consumer_specs(channel) do
-        for {name, workers} <- Channel.running_consumers(channel),
-            do: %{id: {__MODULE__, name}, type: :supervisor, start: {__MODULE__, :start_link, [channel, name, workers]}}
-      end
+      def consumer_specs(channel), do: Handler.consumer_specs(__MODULE__, channel)
 
       def start_link(channel, name, workers) do
         Pipeline.start_link(

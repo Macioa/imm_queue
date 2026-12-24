@@ -8,11 +8,10 @@ if ImmQueue.Compiled.handler?(:rabbitmq) do
     @behaviour ImmQueue.Handler
 
     alias Broadway.Message, as: BroadwayMessage
-    alias ImmQueue.{Channel, Config, Message, Pipeline}
+    alias ImmQueue.{Catalog, Channel, Config, Handler, Message, Pipeline}
     alias ImmQueue.Handlers.RabbitMQ.Publisher
 
     @own_options [:policy, :partitions, :arguments, :broadway]
-    @partitions 8
     # Queue arguments are 32-bit. Longer delays take several steps.
     @max_delay_ms 3_000_000_000
     @attempt "imm-attempt"
@@ -21,12 +20,7 @@ if ImmQueue.Compiled.handler?(:rabbitmq) do
     def child_specs(channel) do
       publisher = %{id: {Publisher, channel.id}, start: {Publisher, :start_link, [channel]}}
 
-      consumers =
-        for {name, workers} <- Channel.running_consumers(channel) do
-          %{id: {__MODULE__, name}, type: :supervisor, start: {__MODULE__, :start_link, [channel, name, workers]}}
-        end
-
-      [publisher | consumers]
+      [publisher | Handler.consumer_specs(__MODULE__, channel)]
     end
 
     def start_link(channel, name, workers) do
@@ -124,7 +118,7 @@ if ImmQueue.Compiled.handler?(:rabbitmq) do
     defp partitions(%{delivery: %{ordering: :global_fifo}}), do: ["global"]
     defp partitions(channel), do: Enum.map(1..partition_count(channel), &to_string(&1 - 1))
 
-    defp partition_count(channel), do: Config.options(channel)[:partitions] || @partitions
+    defp partition_count(channel), do: Config.options(channel)[:partitions] || Catalog.handler(:rabbitmq).partitions
 
     defp partition(%{delivery: %{ordering: :partitioned_fifo}} = channel, message),
       do: to_string(:erlang.phash2(message.partition_key, partition_count(channel)))

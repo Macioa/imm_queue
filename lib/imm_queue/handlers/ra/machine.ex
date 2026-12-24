@@ -71,9 +71,6 @@ if ImmQueue.Compiled.handler?(:ra) do
       }
     end
 
-    @doc "Servers that run its jobs."
-    def consumer_nodes(state), do: state.consumers |> Map.keys() |> Enum.map(&node/1) |> Enum.uniq()
-
     @doc "Members that have had a copy."
     def members(state), do: state.members
 

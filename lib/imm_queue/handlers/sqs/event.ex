@@ -3,10 +3,13 @@ defmodule ImmQueue.Handlers.SQS.Event do
   SQS messages as Lambda delivers them. Needs no Broadway, so a function release can leave it out.
   """
 
-  alias ImmQueue.{Config, Message}
+  alias ImmQueue.{Clock, Config, Message}
 
   # SQS hides a message at most 12 hours
   @max_hide_seconds 43_200
+
+  @doc "The longest SQS hides a message."
+  def max_hide_seconds, do: @max_hide_seconds
 
   @doc """
   A record of a Lambda SQS event (`%{"messageId" => ..., "body" => ..., "attributes" => %{"ApproximateReceiveCount" => "2"}}`)
@@ -34,10 +37,8 @@ defmodule ImmQueue.Handlers.SQS.Event do
   # A delayed message is received once per 12 hours before it is due
   defp delay_receives(%{delay_until: nil}), do: 0
 
-  defp delay_receives(%{delay_until: iso, published_at: published}) do
-    {:ok, at, _} = DateTime.from_iso8601(iso)
-    ceil(max(DateTime.to_unix(at, :millisecond) - published, 0) / (@max_hide_seconds * 1000))
-  end
+  defp delay_receives(%{delay_until: iso, published_at: published}),
+    do: ceil(max(Clock.from_iso(iso) - published, 0) / (@max_hide_seconds * 1000))
 
   defp to_integer(count) when is_integer(count), do: count
   defp to_integer(count) when is_binary(count), do: String.to_integer(count)

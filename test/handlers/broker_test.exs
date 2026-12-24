@@ -1,5 +1,5 @@
 defmodule ImmQueue.BrokerTest do
-  @moduledoc "TEST_PLAN.md on real brokers: `mix test --include broker`. Ports are in test/support/brokers.ex."
+  @moduledoc "Every handler on real brokers: `mix test --include broker`. Ports are in test/support/brokers.ex."
   use ExUnit.Case
   import ImmQueue.Harness
   import ImmQueue.Plan, only: [get: 1]

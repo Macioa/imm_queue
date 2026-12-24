@@ -6,7 +6,7 @@ if ImmQueue.Compiled.handler?(:ra) do
     """
     @behaviour ImmQueue.Handler
 
-    alias ImmQueue.{Channel, Config, Message, Telemetry}
+    alias ImmQueue.{Channel, Clock, Cluster, Config, Message, Stats, Telemetry}
     alias ImmQueue.Handlers.Ra.{Consumer, Machine, Member}
 
     @system :imm_queue_ra
@@ -29,13 +29,13 @@ if ImmQueue.Compiled.handler?(:ra) do
     @impl true
     def publish(channel, message) do
       lane = Channel.lane(channel, message)
-      due = if message.delay_until, do: Message.now() + Message.wait_ms(message)
+      due = if message.delay_until, do: Clock.now() + Message.wait_ms(message)
       push = {:push, message.delivery_id, Message.encode(message), lane, due}
 
       channel
       |> Channel.consumers()
       |> Enum.reduce_while(:ok, fn {name, _}, :ok ->
-        case command(channel, name, push) do
+        case command(name, push) do
           :ok -> {:cont, :ok}
           error -> {:halt, error}
         end
@@ -44,20 +44,20 @@ if ImmQueue.Compiled.handler?(:ra) do
 
     @impl true
     def stats(channel) do
-      channel
-      |> Channel.consumers()
-      |> Enum.map(fn {name, _} ->
-        # Only with a majority: a leader that lost it still answers its own queries
-        {:ok, numbers, _} = :ra.consistent_query(ids(channel, name), {Machine, :stats, []}, 1_000)
-        numbers
-      end)
-      |> Enum.reduce(%{waiting: 0, running: 0, retrying: 0}, &Map.merge(&1, &2, fn _, a, b -> a + b end))
+      numbers = for {name, _} <- Channel.consumers(channel), do: numbers!(name)
+      Stats.sum([%{waiting: 0, running: 0, retrying: 0} | numbers])
+    end
+
+    # Only with a majority: a leader that lost it still answers its own queries
+    defp numbers!(name) do
+      {:ok, numbers, _} = :ra.consistent_query(ids(name), {Machine, :stats, []}, 1_000)
+      numbers
     end
 
     @impl true
     def details(channel, _rates) do
       for {name, _} <- Channel.consumers(channel) do
-        case :ra.members(ids(channel, name), 1_000) do
+        case :ra.members(ids(name), 1_000) do
           {:ok, members, {_, leader}} -> "#{name}: leader #{leader}, members #{Enum.map_join(members, ", ", &elem(&1, 1))}"
           _ -> "#{name}: no majority"
         end
@@ -65,14 +65,14 @@ if ImmQueue.Compiled.handler?(:ra) do
     end
 
     @doc "Sends are safe to repeat: the queue knows the delivery."
-    def command(channel, name, command, tries \\ @tries) do
-      case :ra.process_command(ids(channel, name), command, @try_ms) do
+    def command(name, command, tries \\ @tries) do
+      case :ra.process_command(ids(name), command, @try_ms) do
         {:ok, :ok, _leader} ->
           :ok
 
         _ when tries > 1 ->
           Process.sleep(200)
-          command(channel, name, command, tries - 1)
+          command(name, command, tries - 1)
 
         _ ->
           {:error, :no_majority}
@@ -91,11 +91,10 @@ if ImmQueue.Compiled.handler?(:ra) do
 
     def system, do: @system
     @doc "The servers that run the consumer, this one first. Those without a copy pass a command on."
-    def ids(_channel, name) do
-      ImmQueue.Group
-      |> :pg.get_members(group(name))
-      |> Enum.map(&node/1)
-      |> Enum.uniq()
+    def ids(name) do
+      name
+      |> group()
+      |> Cluster.nodes()
       |> Enum.sort_by(&(&1 != node()))
       |> Enum.map(&{server(name), &1})
     end

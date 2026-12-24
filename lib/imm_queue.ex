@@ -6,7 +6,7 @@ defmodule ImmQueue do
   use Supervisor
   import Kernel, except: [send: 2]
 
-  alias ImmQueue.{Changes, Channel, Config, Events, Handler, Message, Stats, Telemetry}
+  alias ImmQueue.{Catalog, Changes, Channel, Config, Events, Handler, Message, Stats, Telemetry}
 
   @doc """
   The app's children for this server. A runner (`config :imm_queue, runner: [queues: ["emails"], start: [MyApp.Repo]]`)
@@ -52,12 +52,8 @@ defmodule ImmQueue do
     |> Enum.filter(&(Channel.function?(&1) and Enum.any?(&1.workers, fn worker -> Code.ensure_loaded?(worker.module) end)))
     |> Enum.map(&Channel.process_on/1)
     |> Enum.uniq()
-    |> Enum.filter(&Map.has_key?(env, platform_env(&1)))
+    |> Enum.filter(&Map.has_key?(env, Catalog.platform(&1).env))
   end
-
-  defp platform_env(:lambda), do: "AWS_LAMBDA_RUNTIME_API"
-  defp platform_env(:cloud_run), do: "K_SERVICE"
-  defp platform_env(:container_app), do: "CONTAINER_APP_NAME"
 
   defp server_tree(channels) do
     Changes.check!(channels)
@@ -82,6 +78,7 @@ defmodule ImmQueue do
   end
 
   # A function: no cluster, ledger, stats or limiter. The platform delivers the messages, or starts the app to take them.
+  # Publishing from it works on the brokers (SQS, Pub/Sub, Service Bus). Phoenix PubSub, Oban and Ra need a server.
   defp function_tree(channels, platforms) do
     Events.attach(channels)
     Events.attach_log()
@@ -90,19 +87,12 @@ defmodule ImmQueue do
       [
         {Registry, keys: :unique, name: ImmQueue.Registry},
         {Task.Supervisor, name: ImmQueue.Tasks}
-        | Enum.flat_map(channels, &publish_specs/1) ++ Enum.map(platforms, &runtime/1)
+        | Enum.flat_map(channels, &Handler.publish_specs/1) ++ Enum.map(platforms, &Catalog.platform(&1).runtime)
       ],
       strategy: :one_for_one,
       max_restarts: 100
     )
   end
-
-  # Publishing from a function works on the brokers (SQS, Pub/Sub, Service Bus). Phoenix PubSub, Oban and Ra need a server.
-  defp publish_specs(channel), do: Handler.publish_specs(channel)
-
-  defp runtime(:lambda), do: ImmQueue.Function.Lambda
-  defp runtime(:cloud_run), do: ImmQueue.Function.Http
-  defp runtime(:container_app), do: ImmQueue.Function.ContainerApp
 
   @doc "Emit a custom event, declared in `events: [custom: [...]]`."
   def event(id, name, measurements \\ %{}, metadata \\ %{}),

@@ -9,32 +9,32 @@ defmodule ImmQueue.Handler do
   @callback publish_specs(ImmQueue.Channel.t()) :: [Supervisor.child_spec()]
   @optional_callbacks stats: 1, details: 2, publish_specs: 1
 
-  @modules %{
-    phoenix_pubsub: ImmQueue.Handlers.PhoenixPubSub,
-    oban: ImmQueue.Handlers.Oban,
-    ra: ImmQueue.Handlers.Ra,
-    sqs: ImmQueue.Handlers.SQS,
-    rabbitmq: ImmQueue.Handlers.RabbitMQ,
-    google_pubsub: ImmQueue.Handlers.GooglePubSub,
-    service_bus: ImmQueue.Handlers.ServiceBus,
-    kafka: ImmQueue.Handlers.Kafka
-  }
+  alias ImmQueue.{Catalog, Channel}
 
   # Only the configured handlers exist
-  @compile {:no_warn_undefined, Map.values(@modules)}
+  @compile {:no_warn_undefined, for(name <- Catalog.handlers(), do: Catalog.handler(name).module)}
 
-  def module(%{handler: handler}), do: Map.fetch!(@modules, handler)
+  def module(%{handler: handler}), do: Catalog.handler(handler).module
   def child_specs(channel), do: module(channel).child_specs(channel)
   def publish(channel, message), do: module(channel).publish(channel, message)
 
   @doc "The children for this release: consumers when the workers run on the server, otherwise only what publishing needs."
-  def specs(channel), do: if(ImmQueue.Channel.function?(channel), do: publish_specs(channel), else: child_specs(channel))
+  def specs(channel), do: if(Channel.function?(channel), do: publish_specs(channel), else: child_specs(channel))
 
   @doc "Only what publishing to the channel needs started. Nothing, on most handlers."
   def publish_specs(channel) do
     module = module(channel)
     if Code.ensure_loaded?(module) and function_exported?(module, :publish_specs, 1), do: module.publish_specs(channel), else: []
   end
+
+  @doc "One supervisor for each consumer that runs here, started by the handler's `start_link(channel, name, workers)`."
+  def consumer_specs(module, channel) do
+    for {name, workers} <- Channel.running_consumers(channel),
+        do: %{id: {module, name}, type: :supervisor, start: {module, :start_link, [channel, name, workers]}}
+  end
+
+  @doc "Runs the handler's `setup(channel)` once."
+  def setup_spec(module, channel), do: %{id: {module, :setup, channel.id}, start: {module, :setup, [channel]}, restart: :temporary}
 
   def stats(channel) do
     if function_exported?(module(channel), :stats, 1),

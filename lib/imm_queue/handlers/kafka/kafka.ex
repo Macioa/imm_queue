@@ -7,22 +7,16 @@ if ImmQueue.Compiled.handler?(:kafka) do
     """
     @behaviour ImmQueue.Handler
 
-    alias ImmQueue.{Channel, Config, Message, Pipeline}
+    alias ImmQueue.{Catalog, Channel, Config, Handler, Message, Pipeline}
 
     @own_options [:num_partitions, :replication_factor, :topic_config, :broadway]
-    @partitions 12
     @hosts [localhost: 9092]
 
     @impl true
     def child_specs(channel) do
       client = %{id: {__MODULE__, :client, channel.id}, start: {__MODULE__, :start_client, [channel]}}
 
-      consumers =
-        for {name, workers} <- Channel.running_consumers(channel) do
-          %{id: {__MODULE__, name}, type: :supervisor, start: {__MODULE__, :start_link, [channel, name, workers]}}
-        end
-
-      [client | consumers]
+      [client | Handler.consumer_specs(__MODULE__, channel)]
     end
 
     def start_client(channel) do
@@ -145,7 +139,7 @@ if ImmQueue.Compiled.handler?(:kafka) do
     end
 
     defp partition_count(%{delivery: %{ordering: :global_fifo}}), do: 1
-    defp partition_count(channel), do: Config.options(channel)[:num_partitions] || @partitions
+    defp partition_count(channel), do: Config.options(channel)[:num_partitions] || Catalog.handler(:kafka).partitions
 
     defp hosts(channel), do: Config.options(channel)[:hosts] || @hosts
     defp client_config(channel), do: Config.options(channel)[:client_config] || []

@@ -3,7 +3,7 @@ defmodule ImmQueue.Handlers.GooglePubSub.Event do
   Pub/Sub messages as a push subscription delivers them. Needs no Broadway, so a function release can leave it out.
   """
 
-  alias ImmQueue.Message
+  alias ImmQueue.{Clock, Message}
 
   @doc """
   A push envelope (`%{"message" => %{"data" => base64, "publishTime" => ...}, "subscription" => ..., "deliveryAttempt" => 2}`)
@@ -20,11 +20,5 @@ defmodule ImmQueue.Handlers.GooglePubSub.Event do
 
   # publishTime, because Google's own dead-lettering republishes the original body
   defp published_at(nil), do: nil
-
-  defp published_at(iso) do
-    case DateTime.from_iso8601(iso) do
-      {:ok, at, _} -> DateTime.to_unix(at, :millisecond)
-      _ -> nil
-    end
-  end
+  defp published_at(iso), do: Clock.from_iso(iso)
 end

@@ -2,18 +2,16 @@ defmodule ImmQueue.Handlers.PhoenixPubSub.Coordinator do
   @moduledoc "One consumer's waiting messages. Enforces order per lane, concurrency and delays."
   use GenServer
 
-  alias ImmQueue.{Channel, Config, Ledger, Message, Runner, Telemetry}
+  alias ImmQueue.{Channel, Cluster, Config, Ledger, Message, Runner, Telemetry}
   alias ImmQueue.Handlers.PhoenixPubSub, as: Handler
 
   # A message that takes its server down every time must stop
   @max_recoveries 5
 
   def start_link({_channel, name, _workers} = args),
-    do: GenServer.start_link(__MODULE__, args, name: via(name))
+    do: GenServer.start_link(__MODULE__, args, name: Cluster.via(name))
 
-  def stats(name), do: GenServer.call(via(name), :stats, 1000)
-
-  defp via(name), do: {:via, Registry, {ImmQueue.Registry, name}}
+  def stats(name), do: GenServer.call(Cluster.via(name), :stats, 1000)
 
   @impl true
   def init({channel, name, workers}) do
@@ -174,7 +172,5 @@ defmodule ImmQueue.Handlers.PhoenixPubSub.Coordinator do
   end
 
   defp run_node(%{run_on: :server}, _name), do: node()
-
-  defp run_node(_channel, name),
-    do: ImmQueue.Group |> :pg.get_members(name) |> Enum.map(&node/1) |> Enum.uniq() |> Enum.random()
+  defp run_node(_channel, name), do: name |> Cluster.nodes() |> Enum.random()
 end

@@ -14,7 +14,7 @@ mix test --include broker        # Postgres 55432, RabbitMQ 55672, elasticmq 593
 
 | Folder in `lib/imm_queue` | Holds |
 |---|---|
-| `config/` | Reads and checks the config, decides what compiles, compares it with the last start |
+| `config/` | Reads and checks the config, decides what compiles, compares it with the last start. `catalog.ex` has the facts of every handler and platform: a new one starts there |
 | `behaviours/` | What a handler, a worker and an event handler implement |
 | `runtime/` | One message: its format, filter, limit, run, retry, and running it once |
 | `handlers/` | One folder per handler. `broadway/` is shared by the brokers |

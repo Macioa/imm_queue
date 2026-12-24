@@ -26,7 +26,6 @@ if ImmQueue.Compiled.handler?(:sqs) do
       alias ImmQueue.Pipeline
 
       @own_options [:endpoint, :broadway, :name_prefix]
-      @max_hide_seconds 43_200
 
       def start_link(channel) do
         [{name, workers}] = Channel.running_consumers(channel)
@@ -62,7 +61,8 @@ if ImmQueue.Compiled.handler?(:sqs) do
         {message, Event.attempt(message, attributes["approximate_receive_count"])}
       end
 
-      defp hide(message, ms), do: BroadwayMessage.configure_ack(message, on_failure: {:nack, min(ceil(ms / 1000), @max_hide_seconds)})
+      defp hide(message, ms),
+        do: BroadwayMessage.configure_ack(message, on_failure: {:nack, min(ceil(ms / 1000), Event.max_hide_seconds())})
 
       defp producer_config(channel), do: Keyword.put(Config.options(channel)[:config] || [], :endpoint, endpoint(channel))
     end
@@ -117,6 +117,6 @@ if ImmQueue.Compiled.handler?(:sqs) do
     defp queue_name(channel), do: Event.queue_name(channel)
 
     # 128 characters, limited set
-    defp group(text), do: if(text =~ ~r/^[\w.-]{1,128}$/, do: text, else: :crypto.hash(:sha256, text) |> Base.encode16())
+    defp group(text), do: Message.fit_key(text, text =~ ~r/^[\w.-]{1,128}$/)
   end
 end

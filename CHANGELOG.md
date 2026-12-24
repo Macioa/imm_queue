@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.5
+## 1.0.0
 
 - RabbitMQ: changing `dead_letter_id` no longer refuses to start.
 - Oban: changing `max_retries` no longer logs a false warning.

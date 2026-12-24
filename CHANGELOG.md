@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Kafka: a consumer group's first start no longer crashes with `:badarg` in `join_group`.
+
 ## 1.0.0
 
 - RabbitMQ: changing `dead_letter_id` no longer refuses to start.

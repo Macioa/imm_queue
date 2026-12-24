@@ -76,18 +76,6 @@ External RabbitMQ queue
 + [id: "emails", type: :queue, workers: [MyApp.SendEmail], handler: :rabbitmq]
 ```
 
-## More
-
-- [Install](docs/install.md)
-- [Status](docs/status.md)
-- [Config options](docs/config.md)
-- [Migrating](docs/migrating.md)
-- [Connections and handlers](docs/handlers.md)
-- [Dependencies](docs/dependencies.md)
-- [Telemetry and dashboard](docs/telemetry.md)
-- [Development](docs/development.md)
-- [For LLMs](llms.txt)
-
 ## Config options
 
 Pick a handler, then open the group you need. ● default, ✓ allowed, – not available. Defaults in brackets.
@@ -257,3 +245,15 @@ Also allowed in an entry, for that entry only.
 | `snapshot_path` | `.imm_queue/<node>.snapshot` | Last config, for change checks |
 
 </details>
+
+## More
+
+- [Install](docs/install.md)
+- [Status](docs/status.md)
+- [Config options](docs/config.md)
+- [Migrating](docs/migrating.md)
+- [Connections and handlers](docs/handlers.md)
+- [Dependencies](docs/dependencies.md)
+- [Telemetry and dashboard](docs/telemetry.md)
+- [Development](docs/development.md)
+- [For LLMs](llms.txt)

@@ -14,7 +14,7 @@
 | Any server, in memory | Also `delivery: [durability: :memory]` |
 | Dedicated server | Add `run_on: :dedicated_phoenix` and `options: [query: ...]` |
 | Durable, in your database | `handler: :oban` |
-| External | `handler: :sqs`, `:rabbitmq` or `:google_pubsub` |
+| External | `handler: :sqs`, `:rabbitmq`, `:google_pubsub` or `:service_bus` |
 
 A `queue` or `pub_sub` can't become a Kafka `logstream`. `type` is fixed.
 
@@ -60,6 +60,6 @@ ImmQueue compares the config with the last one the server started with. Keep `.i
 
 | Result | Examples |
 |---|---|
-| Refuses to start | `type`. `ordering` on SQS or Google. RabbitMQ queue arguments |
+| Refuses to start | `type`. `ordering` on SQS, Google or Service Bus. RabbitMQ queue arguments |
 | Logs a warning | `handler`, `id`, worker ids |
 | Applies silently | `run_on`, `max_concurrency`, backoff |

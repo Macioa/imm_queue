@@ -10,6 +10,8 @@ defmodule ImmQueue.Peers do
         args: [~c"-pa" | :code.get_path()]
       })
 
+    # The amqp10_client loaded here, which Brokers changes
+    true = :erpc.call(node, :code, :add_patha, [:amqp10_client_session |> :code.which() |> :filename.dirname()])
     {:ok, _} = :erpc.call(node, Application, :ensure_all_started, [:logger])
     {peer, node}
   end

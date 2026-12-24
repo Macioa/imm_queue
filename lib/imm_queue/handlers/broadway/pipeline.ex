@@ -14,7 +14,8 @@ if ImmQueue.Compiled.broadway?() do
     """
     def start_link(opts) do
       channel = opts[:channel]
-      ImmQueue.Pipeline.Load.attach()
+      # A function has no stats to add to
+      unless Channel.function?(channel), do: ImmQueue.Pipeline.Load.attach()
 
       processor =
         [concurrency: opts[:concurrency] || concurrency(channel), max_demand: 1] ++

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.4
+
+- `handler: :service_bus`: Azure Service Bus queues over AMQP 1.0, with retries, backoff, dead letters, ordering
+  (sessions), delayed messages, `name_prefix` and the dashboard's backlog. Optional dependency: `amqp10_client`.
+- `process_on: [<queue id>: :container_app]`: the queue's workers run as an Azure Container App that starts when
+  messages wait. Service Bus dead-letters what keeps failing.
+
 ## 0.0.3
 
 - `name_prefix` for `sqs` and `google_pubsub`: every queue, topic and subscription name starts with it, so several

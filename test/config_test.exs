@@ -123,10 +123,17 @@ defmodule ImmQueue.ConfigTest do
   ]
 
   handlers =
-    for({:pub_sub, hs} <- [pub_sub: [:oban, :sqs, :kafka]], h <- hs, do: {:handler, quote(do: [@topic ++ [handler: unquote(h)]])}) ++
+    for(
+      {:pub_sub, hs} <- [pub_sub: [:oban, :sqs, :service_bus, :kafka]],
+      h <- hs,
+      do: {:handler, quote(do: [@topic ++ [handler: unquote(h)]])}
+    ) ++
       [{:handler, q.(handler: :kafka)}] ++
-      for(h <- [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub], do: {:handler, quote(do: [@log ++ [handler: unquote(h)]])}) ++
-      for(h <- [:sqs, :rabbitmq, :google_pubsub], do: {:run_on, q.(handler: h, run_on: :cluster)}) ++
+      for(
+        h <- [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub, :service_bus],
+        do: {:handler, quote(do: [@log ++ [handler: unquote(h)]])}
+      ) ++
+      for(h <- [:sqs, :rabbitmq, :google_pubsub, :service_bus], do: {:run_on, q.(handler: h, run_on: :cluster)}) ++
       [{:run_on, quote(do: [@log ++ [run_on: :cluster]])}]
 
   for {{setting, entries}, index} <- Enum.with_index(refused ++ handlers) do

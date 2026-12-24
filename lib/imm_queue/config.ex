@@ -3,7 +3,7 @@ defmodule ImmQueue.Config do
 
   alias ImmQueue.{Channel, Compiled, Filter, Handler}
 
-  @handlers [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub, :kafka]
+  @handlers [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub, :service_bus, :kafka]
   @allowed_handlers %{
     queue: @handlers -- [:kafka],
     pub_sub: [:phoenix_pubsub, :rabbitmq, :google_pubsub],
@@ -71,12 +71,13 @@ defmodule ImmQueue.Config do
 
   @dashboard_schema NimbleOptions.new!(max_period: [type: {:in, ImmQueue.History.periods()}, default: :hour])
 
-  @process_on [:server, :lambda, :cloud_run]
-  @process_on_handler %{lambda: :sqs, cloud_run: :google_pubsub}
+  @process_on [:server, :lambda, :cloud_run, :container_app]
+  @process_on_handler %{lambda: :sqs, cloud_run: :google_pubsub, container_app: :service_bus}
 
   @doc """
   `config :imm_queue, process_on: [orders: :lambda]`, set per environment. Where each queue's workers run:
-  `:server` (the default for any unlisted queue), `:lambda` (an `:sqs` queue) or `:cloud_run` (a `:google_pubsub` entry).
+  `:server` (the default for any unlisted queue), `:lambda` (an `:sqs` queue),
+  `:cloud_run` (a `:google_pubsub` entry) or `:container_app` (a `:service_bus` queue).
   """
   def process_on do
     case Application.get_env(:imm_queue, :process_on, []) |> keyword() do
@@ -86,7 +87,7 @@ defmodule ImmQueue.Config do
   end
 
   @doc """
-  The name a channel or subscription has on a cloud (`sqs`, `google_pubsub`): its id, after the handler's `name_prefix`
+  The name a channel or subscription has on a cloud (`sqs`, `google_pubsub`, `service_bus`): its id, after the handler's `name_prefix`
   (`config :imm_queue, sqs: [name_prefix: "staging-"]`), so several environments fit in one account.
   """
   def cloud_name(channel, name), do: "#{options(channel)[:name_prefix]}#{name}"

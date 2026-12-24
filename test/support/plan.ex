@@ -20,6 +20,7 @@ defmodule ImmQueue.Plan do
       q5: durable(:oban),
       q6: durable(:sqs),
       q7: durable(:rabbitmq),
+      q9: durable(:service_bus),
       q8: [
         [
           id: "emails",

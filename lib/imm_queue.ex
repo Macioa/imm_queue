@@ -42,9 +42,9 @@ defmodule ImmQueue do
   end
 
   @doc """
-  The function platforms this release runs workers on: those of the channels with `process_on` `:lambda` or
-  `:cloud_run` whose workers are in the release, when the release runs on that platform (`AWS_LAMBDA_RUNTIME_API`
-  or `K_SERVICE` is set). Any of them makes the release a function. A server release that still holds the worker
+  The function platforms this release runs workers on: those of the channels with `process_on` `:lambda`,
+  `:cloud_run` or `:container_app` whose workers are in the release, when the release runs on that platform
+  (`AWS_LAMBDA_RUNTIME_API`, `K_SERVICE` or `CONTAINER_APP_NAME` is set). Any of them makes the release a function. A server release that still holds the worker
   module keeps booting as a server.
   """
   def function_platforms(channels, env \\ System.get_env()) do
@@ -57,6 +57,7 @@ defmodule ImmQueue do
 
   defp platform_env(:lambda), do: "AWS_LAMBDA_RUNTIME_API"
   defp platform_env(:cloud_run), do: "K_SERVICE"
+  defp platform_env(:container_app), do: "CONTAINER_APP_NAME"
 
   defp server_tree(channels) do
     Changes.check!(channels)
@@ -80,7 +81,7 @@ defmodule ImmQueue do
     )
   end
 
-  # A function: no cluster, ledger, stats, limiter or consumers. The platform delivers the messages.
+  # A function: no cluster, ledger, stats or limiter. The platform delivers the messages, or starts the app to take them.
   defp function_tree(channels, platforms) do
     Events.attach(channels)
     Events.attach_log()
@@ -96,11 +97,12 @@ defmodule ImmQueue do
     )
   end
 
-  # Publishing from a function works on the brokers (SQS, Pub/Sub). Phoenix PubSub, Oban and Ra need a server.
+  # Publishing from a function works on the brokers (SQS, Pub/Sub, Service Bus). Phoenix PubSub, Oban and Ra need a server.
   defp publish_specs(channel), do: Handler.publish_specs(channel)
 
   defp runtime(:lambda), do: ImmQueue.Function.Lambda
   defp runtime(:cloud_run), do: ImmQueue.Function.Http
+  defp runtime(:container_app), do: ImmQueue.Function.ContainerApp
 
   @doc "Emit a custom event, declared in `events: [custom: [...]]`."
   def event(id, name, measurements \\ %{}, metadata \\ %{}),

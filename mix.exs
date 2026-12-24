@@ -4,7 +4,7 @@ defmodule ImmQueue.MixProject do
   def project do
     [
       app: :imm_queue,
-      version: "0.0.3",
+      version: "0.0.4",
       elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
@@ -34,6 +34,8 @@ defmodule ImmQueue.MixProject do
       # Finds the AWS credentials (env, ECS, EC2); broadway_sqs brings it too
       {:aws_credentials, "~> 1.0", optional: true},
       {:goth, "~> 1.4", optional: true},
+      # Azure Service Bus speaks AMQP 1.0
+      {:amqp10_client, "~> 4.3", optional: true},
       {:req, "~> 0.5", optional: true},
       {:jason, "~> 1.4", optional: true},
       # The function runtimes: req for Lambda's Runtime API, bandit and plug for Cloud Run's push endpoint

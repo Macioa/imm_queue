@@ -43,6 +43,7 @@ defmodule ImmQueue.ProcessOnTest do
 
   @orders [id: "orders", type: :queue, handler: :sqs, workers: [Worker], resilience: [max_retries: 2, backoff: :fixed, backoff_ms: 5]]
   @events [id: "events", type: :queue, handler: :google_pubsub, workers: [Worker]]
+  @mails [id: "mails", type: :queue, handler: :service_bus, workers: [Worker]]
   @local [id: "local", type: :queue, workers: [Worker]]
 
   defp load(process_on, entries \\ [@orders, @events, @local]) do
@@ -91,6 +92,15 @@ defmodule ImmQueue.ProcessOnTest do
       assert ImmQueue.function_platforms([orders, events, local], %{}) == []
     end
 
+    test "container_app on service_bus" do
+      [mails] = load([mails: :container_app], [@mails])
+      assert Channel.function?(mails)
+      assert mails.resilience.max_retries == :infinite
+      assert ImmQueue.function_platforms([mails], %{"CONTAINER_APP_NAME" => "mails"}) == [:container_app]
+      assert ImmQueue.function_platforms([mails], %{}) == []
+      assert_raise ArgumentError, ~r/container_app needs handler: :service_bus/, fn -> load(orders: :container_app) end
+    end
+
     test "server is accepted explicitly" do
       assert [%{process_on: :server} | _] = load(orders: :server)
     end
@@ -114,6 +124,8 @@ defmodule ImmQueue.ProcessOnTest do
 
     test "a function channel starts only what publishing needs" do
       [orders, events, _local] = load(orders: :lambda, events: :cloud_run)
+      [mails] = load([mails: :container_app], [@mails])
+      assert [%{id: {ImmQueue.Handlers.ServiceBus.Publisher, "mails"}}] = ImmQueue.Handler.specs(mails)
       assert ImmQueue.Handler.specs(orders) == []
       assert [%{id: {Finch, "events"}}] = ImmQueue.Handler.specs(events)
     end

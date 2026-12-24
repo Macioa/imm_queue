@@ -61,7 +61,7 @@ defmodule ImmQueue.Changes do
 
   defp ordering(%{delivery: %{ordering: same}}, %{delivery: %{ordering: same}}), do: []
 
-  defp ordering(%{handler: handler} = old, _new) when handler in [:sqs, :google_pubsub],
+  defp ordering(%{handler: handler} = old, _new) when handler in [:sqs, :google_pubsub, :service_bus],
     do: [block(old, :ordering, "is fixed on #{handler}")]
 
   defp ordering(%{handler: :rabbitmq} = old, new) do

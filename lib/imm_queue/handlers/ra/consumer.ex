@@ -67,7 +67,7 @@ if ImmQueue.Compiled.handler?(:ra) do
       }
 
       Task.Supervisor.start_child(ImmQueue.Tasks, fn ->
-        case Handler.command(channel, name, {:attach, consumer, settings}, 1) do
+        case Handler.command(name, {:attach, consumer, settings}, 1) do
           :ok -> Process.send_after(consumer, :attach, @attach_ms)
           _ -> Process.send_after(consumer, :attach, @retry_ms)
         end
@@ -83,7 +83,7 @@ if ImmQueue.Compiled.handler?(:ra) do
 
     # Until a majority has it
     def settle(channel, name, seq, run, outcome) do
-      case Handler.command(channel, name, {:settle, seq, run, outcome}) do
+      case Handler.command(name, {:settle, seq, run, outcome}) do
         :ok -> :ok
         _ -> settle(channel, name, seq, run, outcome)
       end

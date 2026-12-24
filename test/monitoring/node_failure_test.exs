@@ -1,5 +1,5 @@
 defmodule ImmQueue.NodeFailureTest do
-  @moduledoc "TEST_PLAN.md section 11."
+  @moduledoc "What happens to jobs and reports when a server goes down."
   use ExUnit.Case
   import ImmQueue.Harness
   alias ImmQueue.{Dashboard, Ledger, Nodes, Peers, Stats}

@@ -4,6 +4,8 @@ defmodule ImmQueue.Message do
   data before and after a migration.
   """
 
+  alias ImmQueue.Clock
+
   @type t :: %__MODULE__{}
   @fields [:message_id, :payload, :headers, :partition_key, :delay_until]
   @internal [:channel, :published_at, :delivery_id]
@@ -47,20 +49,21 @@ defmodule ImmQueue.Message do
     )
   end
 
-  def now, do: System.system_time(:millisecond)
+  defdelegate now, to: Clock
 
   @doc "Milliseconds until the message is due. 0 when due."
   def wait_ms(%{delay_until: nil}), do: 0
 
-  def wait_ms(%{delay_until: iso}) do
-    {:ok, at, _} = DateTime.from_iso8601(iso)
-    max(DateTime.to_unix(at, :millisecond) - now(), 0)
-  end
+  def wait_ms(%{delay_until: iso}), do: max(Clock.from_iso(iso) - now(), 0)
 
   def expired?(%{delivery: %{ttl_seconds: nil}}, _message), do: false
 
   def expired?(%{delivery: %{ttl_seconds: ttl}}, message),
     do: now() >= message.published_at + ttl * 1000
+
+  @doc "The key, or its hash when it doesn't fit the broker's limits."
+  def fit_key(key, true), do: key
+  def fit_key(key, false), do: :sha256 |> :crypto.hash(key) |> Base.encode16()
 
   def generate_id, do: 16 |> :crypto.strong_rand_bytes() |> Base.encode16(case: :lower)
 

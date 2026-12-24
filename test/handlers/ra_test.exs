@@ -1,5 +1,5 @@
 defmodule ImmQueue.RaTest do
-  @moduledoc "TEST_PLAN.md section 12. `run_on: :cluster` only. Three peers become members, this node does not."
+  @moduledoc "Replicated queues, `run_on: :cluster`. Three peers become members, this node does not."
   use ExUnit.Case
   import ImmQueue.Harness
   alias ImmQueue.Handlers.Ra, as: Handler
@@ -60,7 +60,7 @@ defmodule ImmQueue.RaTest do
   defp halt(node), do: :erpc.cast(node, :erlang, :halt, [])
 
   defp leader(id \\ "emails") do
-    {:ok, members, {_, leader}} = :ra.members(Handler.ids(Config.fetch!(id), id), 2000)
+    {:ok, members, {_, leader}} = :ra.members(Handler.ids(id), 2000)
     {leader, for({_, m} <- members, m != leader, do: m)}
   end
 
@@ -406,7 +406,7 @@ defmodule ImmQueue.RaTest do
 
   describe "members" do
     defp members(id \\ "emails") do
-      {:ok, members, _} = :ra.members(Handler.ids(Config.fetch!(id), id), 2000)
+      {:ok, members, _} = :ra.members(Handler.ids(id), 2000)
       members |> Enum.map(&elem(&1, 1)) |> Enum.sort()
     end
 

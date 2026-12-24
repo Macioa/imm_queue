@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0
+
+- RabbitMQ: changing `dead_letter_id` no longer refuses to start.
+- Oban: changing `max_retries` no longer logs a false warning.
+- RabbitMQ: changing app-wide `partitions`, `arguments` or `declare` refuses to start, as it did for one entry's `options`.
+- Files are grouped by function. Module names and config options stay the same.
+- README: all config options in one place.
+
 ## 0.0.4
 
 - `handler: :service_bus`: Azure Service Bus queues over AMQP 1.0, with retries, backoff, dead letters, ordering

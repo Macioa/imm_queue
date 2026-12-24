@@ -6,7 +6,7 @@ defmodule ImmQueue.Handlers.PhoenixPubSub do
   """
   @behaviour ImmQueue.Handler
 
-  alias ImmQueue.{Channel, Config, Message}
+  alias ImmQueue.{Channel, Cluster, Config, Message, Stats}
   alias ImmQueue.Handlers.PhoenixPubSub.Coordinator
 
   @compile {:no_warn_undefined, DNSCluster}
@@ -63,17 +63,15 @@ defmodule ImmQueue.Handlers.PhoenixPubSub do
 
   @impl true
   def stats(channel) do
-    channel
-    |> Channel.consumers()
-    |> Enum.map(fn {name, _} -> Coordinator.stats(name) end)
-    |> Enum.reduce(%{waiting: 0, running: 0}, &Map.merge(&1, &2, fn _, a, b -> a + b end))
+    numbers = for {name, _} <- Channel.consumers(channel), do: Coordinator.stats(name)
+    Stats.sum([%{waiting: 0, running: 0} | numbers])
   end
 
   def topic(name), do: "imm_queue:" <> name
 
   @doc "The node every publisher agrees on for this consumer."
   def owner(name) do
-    case :pg.get_members(ImmQueue.Group, name) |> Enum.map(&node/1) |> Enum.uniq() do
+    case Cluster.nodes(name) do
       [] -> node()
       nodes -> Enum.max_by(nodes, &:erlang.phash2({name, &1}))
     end

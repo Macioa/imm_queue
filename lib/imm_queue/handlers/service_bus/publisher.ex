@@ -6,7 +6,7 @@ if ImmQueue.Compiled.handler?(:service_bus) do
     """
     use GenServer
 
-    alias ImmQueue.{Channel, Message}
+    alias ImmQueue.{Channel, Clock, Cluster, Message}
     alias ImmQueue.Handlers.ServiceBus.Client
 
     @send_ms 30_000
@@ -51,7 +51,7 @@ if ImmQueue.Compiled.handler?(:service_bus) do
     def handle_info({:DOWN, _ref, :process, session, reason}, %{open: %{session: session}} = state), do: {:noreply, lost(state, reason)}
     def handle_info(_event, state), do: {:noreply, state}
 
-    defp name(channel), do: {:via, Registry, {ImmQueue.Registry, {__MODULE__, channel.id}}}
+    defp name(channel), do: Cluster.via({__MODULE__, channel.id})
 
     defp open(%{open: nil, channel: channel} = state) do
       with {:ok, %{session: session} = open} <- Client.connect(channel) do
@@ -105,8 +105,8 @@ if ImmQueue.Compiled.handler?(:service_bus) do
     defp schedule(amqp, 0), do: amqp
 
     defp schedule(amqp, ms),
-      do: :amqp10_msg.set_message_annotations(%{"x-opt-scheduled-enqueue-time" => {:timestamp, Message.now() + ceil(ms)}}, amqp)
+      do: :amqp10_msg.set_message_annotations(%{"x-opt-scheduled-enqueue-time" => {:timestamp, Clock.now() + ceil(ms)}}, amqp)
 
-    defp session_id(lane), do: if(String.length(lane) <= @max_session_id, do: lane, else: :crypto.hash(:sha256, lane) |> Base.encode16())
+    defp session_id(lane), do: Message.fit_key(lane, String.length(lane) <= @max_session_id)
   end
 end

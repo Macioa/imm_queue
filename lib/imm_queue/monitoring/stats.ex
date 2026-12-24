@@ -48,6 +48,12 @@ defmodule ImmQueue.Stats do
     end
   end
 
+  @doc "Where each server broadcasts its snapshot."
+  def topic, do: @topic
+
+  @doc "Adds up maps of numbers, key by key."
+  def sum(maps), do: Enum.reduce(maps, %{}, &Map.merge(&1, &2, fn _, a, b -> a + b end))
+
   @doc "Add to one counter on this server."
   def add(key, n \\ 1), do: :ets.update_counter(__MODULE__, key, n, {nil, 0})
 
@@ -126,7 +132,7 @@ defmodule ImmQueue.Stats do
       {:snapshot, node(), counters, backlog, periods}
     )
 
-    current = sum(put_in(state.nodes[node()], counters).nodes)
+    current = state.nodes |> Map.put(node(), counters) |> Map.values() |> sum()
 
     rates =
       Map.new(current, fn {key, n} ->
@@ -165,10 +171,10 @@ defmodule ImmQueue.Stats do
 
   @impl true
   def handle_call(:totals, _from, state),
-    do: {:reply, sum(Map.put(state.nodes, node(), local(state))), state}
+    do: {:reply, state.nodes |> Map.put(node(), local(state)) |> Map.values() |> sum(), state}
 
   def handle_call({:totals, period}, _from, state),
-    do: {:reply, sum(Map.new(state.periods, fn {node, periods} -> {node, Map.get(periods, period, %{})} end)), state}
+    do: {:reply, state.periods |> Map.values() |> Enum.map(&Map.get(&1, period, %{})) |> sum(), state}
 
   def handle_call(:rates, _from, state), do: {:reply, Map.get(state, :rates, %{}), state}
 
@@ -180,20 +186,19 @@ defmodule ImmQueue.Stats do
   defp combine(numbers) do
     case Enum.filter(numbers, &is_map/1) do
       [] -> :not_available
-      maps -> Enum.reduce(maps, &Map.merge(&1, &2, fn _, a, b -> a + b end))
+      maps -> sum(maps)
     end
   end
 
   # Local channels report per server. Brokers are polled by one server.
   defp poll do
-    for channel <- Config.all(), channel.handler == :phoenix_pubsub or leader?() do
-      numbers = Handler.stats(channel)
+    for channel <- Config.all(), channel.handler == :phoenix_pubsub or leader?(), do: {channel.id, poll(channel)}
+  end
 
-      if is_map(numbers),
-        do: Telemetry.backlog(channel, Map.filter(numbers, fn {key, _} -> is_atom(key) end))
-
-      {channel.id, numbers}
-    end
+  defp poll(channel) do
+    numbers = Handler.stats(channel)
+    if is_map(numbers), do: Telemetry.backlog(channel, Map.filter(numbers, fn {key, _} -> is_atom(key) end))
+    numbers
   end
 
   defp leader?, do: [node() | Node.list()] |> Enum.filter(&stats?/1) |> Enum.min() == node()
@@ -202,7 +207,4 @@ defmodule ImmQueue.Stats do
     do: node == node() or :erpc.call(node, Process, :whereis, [__MODULE__], 1000) != nil
 
   defp local(state), do: Map.new(:ets.tab2list(state.table))
-
-  defp sum(nodes),
-    do: nodes |> Map.values() |> Enum.reduce(%{}, &Map.merge(&1, &2, fn _, a, b -> a + b end))
 end

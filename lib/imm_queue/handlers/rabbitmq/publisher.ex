@@ -3,7 +3,7 @@ if ImmQueue.Compiled.handler?(:rabbitmq) do
     @moduledoc "One confirmed AMQP channel per config entry. Connects on first use and after a failure."
     use GenServer
 
-    alias ImmQueue.Config
+    alias ImmQueue.{Cluster, Config}
     alias ImmQueue.Handlers.RabbitMQ
 
     @timeout 15_000
@@ -24,7 +24,7 @@ if ImmQueue.Compiled.handler?(:rabbitmq) do
       :exit, reason -> {:error, reason}
     end
 
-    defp via(channel), do: {:via, Registry, {ImmQueue.Registry, {__MODULE__, channel.id}}}
+    defp via(channel), do: Cluster.via({__MODULE__, channel.id})
 
     defp confirmed(amqp, exchange, key, body, options) do
       with :ok <- AMQP.Basic.publish(amqp, exchange, key, body, [persistent: true] ++ options) do

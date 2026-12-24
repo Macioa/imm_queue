@@ -30,7 +30,6 @@ defmodule ImmQueue.ChangesTest do
     filtered = fn f -> (@ps ++ [handler: :google_pubsub]) |> Keyword.put(:workers, [[module: A, filter_pattern: f]]) end
     check(:block, :filter_pattern, filtered.("attributes:a"), filtered.("attributes:b"))
     check(:block, :filter_pattern, filtered.("attributes:a"), filtered.(nil))
-    check(:block, :dead_letter_id, on(:rabbitmq), on(:rabbitmq, resilience: [dead_letter_id: "d"]), @d)
     check(:block, :ttl_seconds, on(:rabbitmq), on(:rabbitmq, delivery: [ttl_seconds: 5]))
     check(:block, :arguments, on(:rabbitmq), on(:rabbitmq, options: [arguments: [{"x-max-priority", :long, 5}]]))
     check(:block, :guarantee, on(:google_pubsub), on(:google_pubsub, delivery: [guarantee: :exactly_once]))
@@ -43,7 +42,6 @@ defmodule ImmQueue.ChangesTest do
     check(:warn, :ordering, @log, @log ++ [delivery: [ordering: :partitioned_fifo]])
     policy = [options: [policy: true]]
     check(:warn, :ttl_seconds, on(:rabbitmq, policy), on(:rabbitmq, policy ++ [delivery: [ttl_seconds: 5]]))
-    check(:warn, :dead_letter_id, on(:rabbitmq, policy), on(:rabbitmq, policy ++ [resilience: [dead_letter_id: "d"]]), @d)
     renamed = [[module: A, id: "other"]]
     check(:warn, :worker_id, @log, Keyword.put(@log, :workers, renamed))
 
@@ -52,7 +50,6 @@ defmodule ImmQueue.ChangesTest do
 
     check(:warn, :worker_module, on(:oban), on(:oban, workers: [B]))
     check(:warn, :start_from, @log, Keyword.put(@log, :workers, [[module: A, start_from: :earliest]]))
-    check(:warn, :max_retries, on(:oban), on(:oban, resilience: [max_retries: 2]))
     check(:warn, :ttl_seconds, on(:sqs, delivery: [ttl_seconds: 100]), on(:sqs, delivery: [ttl_seconds: 70]))
   end
 
@@ -65,7 +62,43 @@ defmodule ImmQueue.ChangesTest do
     assert [{:warn, _}] = ImmQueue.Changes.compare(%{"c" => old}, %{"c" => new})
   end
 
+  describe "app-wide options" do
+    setup do
+      on_exit(fn -> Application.delete_env(:imm_queue, :rabbitmq) end)
+    end
+
+    defp snapshot(app_wide, entry \\ on(:rabbitmq)) do
+      Application.put_env(:imm_queue, :rabbitmq, app_wide)
+      [entry] |> Config.validate!() |> Changes.snapshot()
+    end
+
+    test "a changed declaration is blocked" do
+      assert [{:block, text}] = Changes.compare(snapshot(partitions: 8), snapshot(partitions: 4))
+      assert text =~ ":partitions"
+      assert [] = Changes.compare(snapshot(partitions: 8), snapshot(partitions: 8, connection: "amqp://other"))
+    end
+
+    test "a policy makes a changed ttl a warning" do
+      ttl = on(:rabbitmq, delivery: [ttl_seconds: 5])
+      assert [{:warn, _}] = Changes.compare(snapshot(policy: true), snapshot([policy: true], ttl))
+      assert [{:block, _}] = Changes.compare(snapshot([]), snapshot([], ttl))
+    end
+
+    test "an older snapshot, without them, refuses nothing" do
+      new = snapshot(partitions: 4)
+      old = Map.new(new, fn {id, channel} -> {id, Map.delete(channel, :declared)} end)
+      assert [] = Changes.compare(old, new)
+    end
+
+    test "credentials are not saved" do
+      refute snapshot(connection: "amqp://me:secret@host", partitions: 4) |> inspect() =~ "secret"
+    end
+  end
+
   test "applied silently" do
+    dead = [resilience: [max_retries: 2, dead_letter_id: "d"]]
+    assert [] = compare(on(:rabbitmq), on(:rabbitmq, dead), @d)
+    assert [] = compare(on(:oban), on(:oban, resilience: [max_retries: 2]))
     assert [] = compare(@q, @q ++ [run_on: :cluster, delivery: [durability: :memory]])
 
     for h <- [:phoenix_pubsub, :oban, :sqs, :rabbitmq, :google_pubsub, :service_bus],

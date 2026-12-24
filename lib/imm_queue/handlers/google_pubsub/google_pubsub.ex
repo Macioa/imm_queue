@@ -7,26 +7,18 @@ if ImmQueue.Compiled.handler?(:google_pubsub) do
     """
     @behaviour ImmQueue.Handler
 
-    alias ImmQueue.{Channel, Config, Message}
+    alias ImmQueue.{Channel, Config, Handler, Message}
 
     @base_url "https://pubsub.googleapis.com"
     @default_retention 604_800
 
     @impl true
-    def child_specs(channel) do
-      consumers =
-        for {name, workers} <- Channel.running_consumers(channel) do
-          %{id: {__MODULE__, name}, type: :supervisor, start: {__MODULE__, :start_link, [channel, name, workers]}}
-        end
-
-      [Supervisor.child_spec({Finch, name: finch(channel)}, id: {Finch, channel.id}) | [setup_spec(channel) | consumers]]
-    end
+    def child_specs(channel),
+      do: publish_specs(channel) ++ [Handler.setup_spec(__MODULE__, channel) | Handler.consumer_specs(__MODULE__, channel)]
 
     @impl true
     # Terraform owns the topic and the push subscription, so only the HTTP pool starts
     def publish_specs(channel), do: [Supervisor.child_spec({Finch, name: finch(channel)}, id: {Finch, channel.id})]
-
-    defp setup_spec(channel), do: %{id: {__MODULE__, :setup, channel.id}, start: {__MODULE__, :setup, [channel]}, restart: :temporary}
 
     @doc "Creates the topic and subscriptions. Runs once, before the pipelines."
     def setup(channel) do

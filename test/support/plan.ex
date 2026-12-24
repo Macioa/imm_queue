@@ -1,5 +1,5 @@
 defmodule ImmQueue.Plan do
-  @moduledoc "The configs in TEST_PLAN.md."
+  @moduledoc "The configs the tests share."
 
   @emails [id: "emails", type: :queue, workers: [MyApp.SendEmail, MyApp.SendEmailBackup]]
   @five [ordering: :partitioned_fifo, max_concurrency: 5]

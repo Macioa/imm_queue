@@ -5,7 +5,7 @@ defmodule ImmQueue.Ledger do
   """
   use GenServer
 
-  alias ImmQueue.Config
+  alias ImmQueue.{Clock, Config}
 
   @sweep_ms 60_000
   @retries 50
@@ -45,7 +45,7 @@ defmodule ImmQueue.Ledger do
   # Also sent from here: the granting server can go down before it shares
   defp settle(key, result) do
     :ok = call(key, {:settle, key, result})
-    for pid <- members(), do: send(pid, {:merge, [{key, {:settled, result}, now()}]})
+    for pid <- members(), do: send(pid, {:merge, [{key, {:settled, result}, Clock.now()}]})
   end
 
   # The granting server can go down meanwhile. The next one has a copy.
@@ -100,7 +100,7 @@ defmodule ImmQueue.Ledger do
   end
 
   def handle_info(:sweep, remember_ms) do
-    old = now() - remember_ms
+    old = Clock.now() - remember_ms
     :ets.select_delete(__MODULE__, [{{:_, {:settled, :_}, :"$1"}, [{:<, :"$1", old}], [true]}])
     for {key, {:running, pid}, at} <- :ets.tab2list(__MODULE__), at < old, gone?(pid), do: :ets.delete(__MODULE__, key)
     {:noreply, remember_ms}
@@ -117,7 +117,7 @@ defmodule ImmQueue.Ledger do
   end
 
   defp replicate(key, status, reply) do
-    entry = {key, status, now()}
+    entry = {key, status, Clock.now()}
     :ets.insert(__MODULE__, entry)
     for pid <- members(), pid != self(), do: send(pid, {:merge, [entry]})
     reply
@@ -131,6 +131,4 @@ defmodule ImmQueue.Ledger do
       _ -> :ets.insert(__MODULE__, entry)
     end
   end
-
-  defp now, do: System.system_time(:millisecond)
 end

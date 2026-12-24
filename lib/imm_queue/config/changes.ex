@@ -5,13 +5,15 @@ defmodule ImmQueue.Changes do
   """
   require Logger
 
-  alias ImmQueue.Config
+  alias ImmQueue.{Catalog, Config}
 
   # x-max-priority, x-queue-type and the other declaration settings
   @rabbit_declaration [:declare, :arguments, :partitions]
+  # App-wide options can hold credentials, so the snapshot keeps only the ones compared
+  @compared_options [:policy, :num_partitions | @rabbit_declaration]
 
   def check!(channels) do
-    current = Map.new(channels, &{&1.id, &1})
+    current = snapshot(channels)
     previous = read()
     findings = compare(previous, current)
 
@@ -26,6 +28,10 @@ defmodule ImmQueue.Changes do
     for {:warn, reason} <- findings, do: Logger.warning("imm_queue config change: " <> reason)
     write(current)
   end
+
+  @doc "What is saved: each channel by id, with the entry's and app-wide options it was declared with."
+  def snapshot(channels),
+    do: Map.new(channels, &{&1.id, Map.put(&1, :declared, &1 |> Config.options() |> Keyword.take(@compared_options))})
 
   def compare(previous, current) do
     removed = Map.keys(previous) -- Map.keys(current)
@@ -56,8 +62,6 @@ defmodule ImmQueue.Changes do
     do: [warn(old, :handler, "#{a} to #{b}. Messages still waiting on #{a} are not moved")]
 
   defp channel(old, new), do: ordering(old, new) ++ settings(old, new) ++ workers(old, new)
-
-  # ------------------------------------------------------------ ordering
 
   defp ordering(%{delivery: %{ordering: same}}, %{delivery: %{ordering: same}}), do: []
 
@@ -90,9 +94,11 @@ defmodule ImmQueue.Changes do
   defp ordering(_old, _new), do: []
 
   defp partitions(%{delivery: %{ordering: :global_fifo}}), do: 1
-  defp partitions(channel), do: Config.options(channel)[:num_partitions] || 12
+  defp partitions(channel), do: declared(channel)[:num_partitions] || Catalog.handler(:kafka).partitions
 
-  # ------------------------------------------------------------ settings
+  # An older snapshot has only the entry's own options. The app-wide ones are taken as unchanged
+  defp declared(%{declared: options}), do: options
+  defp declared(channel), do: Config.options(channel)
 
   defp settings(%{handler: :google_pubsub} = old, new) do
     if :exactly_once in [old.delivery.guarantee, new.delivery.guarantee] and
@@ -102,23 +108,12 @@ defmodule ImmQueue.Changes do
   end
 
   defp settings(%{handler: :rabbitmq} = old, new) do
+    {before, now} = {declared(old), declared(new)}
+
     fixed =
-      for {setting, a, b} <- rabbit_arguments(old, new),
-          a != b,
-          do: rabbit_argument(old, new, setting)
+      for key <- @rabbit_declaration, before[key] != now[key], do: block(old, key, "is fixed when the rabbitmq queue is declared")
 
-    declared =
-      for key <- @rabbit_declaration,
-          old.options[key] != new.options[key],
-          do: block(old, key, "is fixed when the rabbitmq queue is declared")
-
-    fixed ++ declared
-  end
-
-  defp settings(%{handler: :oban} = old, new) do
-    if old.resilience.max_retries != new.resilience.max_retries,
-      do: [warn(old, :max_retries, "waiting jobs keep their old limit")],
-      else: []
+    rabbit_ttl(old, new, before[:policy] && now[:policy]) ++ fixed
   end
 
   defp settings(%{handler: :sqs, delivery: %{ttl_seconds: a}} = old, %{
@@ -131,25 +126,12 @@ defmodule ImmQueue.Changes do
 
   defp settings(_old, _new), do: []
 
-  defp rabbit_arguments(old, new) do
-    [
-      {:ttl_seconds, old.delivery.ttl_seconds, new.delivery.ttl_seconds},
-      {:dead_letter_id, old.resilience.dead_letter_id, new.resilience.dead_letter_id}
-    ]
-  end
+  defp rabbit_ttl(%{delivery: %{ttl_seconds: same}}, %{delivery: %{ttl_seconds: same}}, _policy), do: []
 
-  defp rabbit_argument(old, new, setting) do
-    if old.options[:policy] && new.options[:policy],
-      do: warn(old, setting, "change the rabbitmq policy to match"),
-      else:
-        block(
-          old,
-          setting,
-          "is a rabbitmq queue argument. Recreate the queue, or use options: [policy: true]"
-        )
-  end
+  defp rabbit_ttl(old, _new, policy) when policy in [nil, false],
+    do: [block(old, :ttl_seconds, "is a rabbitmq queue argument. Recreate the queue, or use options: [policy: true]")]
 
-  # ------------------------------------------------------------ workers
+  defp rabbit_ttl(old, _new, _policy), do: [warn(old, :ttl_seconds, "change the rabbitmq policy to match")]
 
   defp workers(old, new),
     do:
@@ -212,8 +194,6 @@ defmodule ImmQueue.Changes do
 
   defp warn(channel, setting, reason),
     do: {:warn, "#{inspect(channel.id)} #{inspect(setting)}: #{reason}"}
-
-  # ------------------------------------------------------------ snapshot
 
   defp path,
     do:

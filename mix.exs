@@ -4,7 +4,7 @@ defmodule ImmQueue.MixProject do
   def project do
     [
       app: :imm_queue,
-      version: "0.0.4",
+      version: "0.0.5",
       elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
